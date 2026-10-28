@@ -24,8 +24,8 @@
 #include <gdal_proxy.h>
 #include <cpl_string.h>
 
-using namespace osgEarth;
-using namespace osgEarth::GDAL;
+//using namespace osgEarth;
+//using namespace osgEarth::GDAL;
 
 #ifndef OE_THREAD_LOCAL
 //#define OE_THREAD_LOCAL
@@ -52,6 +52,8 @@ using namespace osgEarth::GDAL;
 
 namespace osgEarth
 {
+    namespace
+    {
     // From easyrgb.com
     inline float Hue_2_RGB(float v1, float v2, float vH)
     {
@@ -2325,4 +2327,5 @@ osgEarth::GDAL::heightFieldToTiff(const osg::HeightField* hf)
     }
     VSIUnlink(vsimem_url.c_str());
     return result;
+}
 }
