@@ -132,12 +132,18 @@ ShaderMerger::merge(osg::Shader* output)
         buf << i->text << std::endl;
     }
 
-    for(GLSLChunker::Chunks::const_iterator i = directives.begin(); 
+    for(GLSLChunker::Chunks::const_iterator i = directives.begin();
         i != directives.end();
         ++i)
     {
         buf << i->text << std::endl;
     }
+
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+    // The uint64_t shim from ShaderFactory::getGLSLHeader() stays in the body, but statements
+    // (including GL4-branch varyings and interface blocks) are relocated above it; repeat it here.
+    buf << "#define uint64_t uvec2" << std::endl;
+#endif
 
     for(GLSLChunker::Chunks::const_iterator i = statements.begin(); 
         i != statements.end();
