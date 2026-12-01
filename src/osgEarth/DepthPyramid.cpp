@@ -306,11 +306,18 @@ DepthPyramid::build(osg::State& state, const osg::Program::PerContextProgram* pr
     // Read applied state, not camera settings: inherited overrides can supply the depth convention.
     // GL 4.5 clip control is available wherever this pyramid's DSA entry points are supported.
     GLint depthFunc = GL_LESS, clipDepth = 0, clipOrigin = 0;
-    GLdouble depthRange[2] = {0.0, 1.0};
     glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
     glGetIntegerv(GL_CLIP_DEPTH_MODE, &clipDepth);
     glGetIntegerv(GL_CLIP_ORIGIN, &clipOrigin);
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+    // GLES has no glGetDoublev; the depth range is only available as float.
+    GLfloat depthRangeF[2] = {0.0f, 1.0f};
+    glGetFloatv(GL_DEPTH_RANGE, depthRangeF);
+    const double depthRange[2] = {depthRangeF[0], depthRangeF[1]};
+#else
+    GLdouble depthRange[2] = {0.0, 1.0};
     glGetDoublev(GL_DEPTH_RANGE, depthRange);
+#endif
     const bool reverse = depthFunc == GL_GREATER || depthFunc == GL_GEQUAL;
     // The screen bounds currently assume a lower-left origin. Unsupported tests or a collapsed
     // depth range cannot prove occlusion; let the late pass retain every instance instead.

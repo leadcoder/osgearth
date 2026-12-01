@@ -170,6 +170,16 @@ endif()
 find_package(OpenGL REQUIRED)
 find_package(OpenSceneGraph REQUIRED COMPONENTS osgManipulator osgShadow osgSim osgViewer osgGA osgUtil osgText osgDB osg OpenThreads)
 
+# Detect an OSG built for OpenGL ES (OPENGL_PROFILE GLES2/GLES3) so GL4/desktop-only components can be skipped.
+set(OSGEARTH_OSG_IS_GLES OFF)
+if(EXISTS "${OSG_INCLUDE_DIR}/osg/GL")
+    file(STRINGS "${OSG_INCLUDE_DIR}/osg/GL" _osg_gles_defines REGEX "^#define OSG_GLES[23]_AVAILABLE")
+    if(_osg_gles_defines)
+        set(OSGEARTH_OSG_IS_GLES ON)
+        message(STATUS "OpenSceneGraph is built for OpenGL ES; skipping desktop-GL-only components")
+    endif()
+endif()
+
 # For static builds we need to link with Fontconfig directly.
 # There is an unknown issue where the Fc symbols are not found when linking executables statically.
 if(NOT OSGEARTH_BUILD_SHARED_LIBS)

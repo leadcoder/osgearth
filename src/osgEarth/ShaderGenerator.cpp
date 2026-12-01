@@ -27,6 +27,7 @@
 #include <osg/TexMat>
 #include <osg/ClipNode>
 #include <osg/PointSprite>
+#include <osg/Point>
 #include <osgDB/FileNameUtils>
 #include <osgDB/FileUtils>
 #include <osgText/Text>
