@@ -50,7 +50,7 @@ uniform int oe_layer_order;
 in vec2 oe_parent_uv;
 flat in uint64_t oe_parent_handle;
 in float oe_rex_morphFactor;
-uniform bool oe_layer_morphImagery = true;
+uniform bool oe_layer_morphImagery; // default (true) set by RexTerrainEngineNode
 #endif
 
 // inputs

@@ -249,6 +249,15 @@ Capabilities::Capabilities() :
         OE_INFO << LC << "GL_VERSION:        " << _version << std::endl;
 
         // Detect core profile by investigating GL_CONTEXT_PROFILE_MASK
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+        // GLES has no profile mask and no compatibility features (e.g. point sprites are always on),
+        // so it behaves like a core profile.
+        if (true)
+        {
+            _isCoreProfile = true;
+        }
+        else
+#endif
         if ( GL2->glVersion < 3.2f )
         {
             _isCoreProfile = false;
@@ -272,8 +281,12 @@ Capabilities::Capabilities() :
         glGetIntegerv( GL_MAX_TEXTURE_IMAGE_UNITS_ARB, &_maxGPUTextureUnits );
         OE_DEBUG << LC << "Max GPU texture units = " << _maxGPUTextureUnits << std::endl;
 
-        GLint mvoc;
+        GLint mvoc = 0;
+#if defined(OSG_GLES3_AVAILABLE)
+        glGetIntegerv(GL_MAX_VERTEX_OUTPUT_COMPONENTS, &mvoc); // GLES 3 name for the same limit
+#else
         glGetIntegerv(GL_MAX_VERTEX_VARYING_COMPONENTS_EXT, &mvoc);
+#endif
         OE_DEBUG << LC << "Max varyings = " << mvoc << std::endl;
 
         glGetIntegerv( GL_MAX_TEXTURE_SIZE, &_maxTextureSize );

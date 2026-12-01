@@ -110,25 +110,19 @@ ShaderMerger::merge(osg::Shader* output)
 
     std::stringstream buf;
 
+    // The version comes from ShaderFactory::getGLSLHeader(), which already emits the
+    // context's "#version NNN es" under GLES.
     if (version.empty() == false)
     {
-#if defined(OSG_GLES3_AVAILABLE)
-    // force version numbers for gles
-    #if __ANDROID__
-        buf << "#version 310 es" << std::endl;
-    #else
-        buf << "#version 300 es" << std::endl;
-    #endif
-#else
         buf << version[0].text << std::endl;
-#endif
     }
-    
-    // android requires the following extension is defined
+
 #if defined(OSG_GLES3_AVAILABLE)
-    #if __ANDROID__
+    // Interface blocks need this extension in GLSL ES 3.10; they are core in 3.20.
+    if (version.empty() == false && version[0].text.find("310 es") != std::string::npos)
+    {
         buf << "#extension GL_EXT_shader_io_blocks : require" << std::endl;
-    #endif
+    }
 #endif
 
     for(GLSLChunker::Chunks::const_iterator i = extensions.begin(); 

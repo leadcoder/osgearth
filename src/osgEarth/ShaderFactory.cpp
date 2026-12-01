@@ -52,11 +52,32 @@ ShaderFactory::getGLSLHeader()
             int version = Capabilities::get().getGLSLVersionInt();
 
             std::ostringstream buf;
-            buf << "#version " << version;
 
 #if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
-            buf << "\nprecision highp float";
+            // GLSL ES: the "es" suffix is mandatory for 300+, and precision must be declared for float/int
+            // and for every sampler type without a default (3D, arrays, shadow, integer, buffer).
+            // sampler2D defaults to lowp, which would truncate elevation and coordinate data.
+            buf << "#version " << version << (version >= 300 ? " es" : "")
+                << "\nprecision highp float;"
+                << "\nprecision highp int;"
+                << "\nprecision highp sampler2D;"
+                << "\nprecision highp samplerCube;";
+            if (version >= 300)
+            {
+                buf << "\nprecision highp sampler3D;"
+                    << "\nprecision highp sampler2DArray;"
+                    << "\nprecision highp sampler2DShadow;"
+                    << "\nprecision highp sampler2DArrayShadow;"
+                    << "\nprecision highp samplerCubeShadow;"
+                    << "\nprecision highp isampler2D;"
+                    << "\nprecision highp usampler2D;";
+            }
+            if (version >= 320)
+            {
+                buf << "\nprecision highp samplerBuffer;";
+            }
 #else
+            buf << "#version " << version;
             if (GLUtils::useNVGL())
             {
                 buf << "\n#extension GL_NV_gpu_shader5 : enable";

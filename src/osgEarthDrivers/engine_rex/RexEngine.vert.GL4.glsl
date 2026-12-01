@@ -125,8 +125,8 @@ void oe_rex_morph_model()
 
 #ifdef OE_TERRAIN_MORPH_GEOMETRY
     // Compute the delta to the neighbor point.
-    const float halfSize = (0.5*OE_TILE_SIZE) - 0.5;
-    const float twoOverHalfSize = 2.0 / (OE_TILE_SIZE - 1.0);
+    const float halfSize = (0.5*float(OE_TILE_SIZE)) - 0.5;
+    const float twoOverHalfSize = 2.0 / (float(OE_TILE_SIZE) - 1.0);
     vec2 fractionalPart = fract(oe_layer_tilec.st * halfSize) * twoOverHalfSize;
     vec2 neighbor_tilec = clamp(oe_layer_tilec.st - fractionalPart, 0.0, 1.0);
 
