@@ -1,0 +1,70 @@
+diff -ru a/include/osgViewer/api/X11/GraphicsHandleX11 b/include/osgViewer/api/X11/GraphicsHandleX11
+--- a/include/osgViewer/api/X11/GraphicsHandleX11
++++ b/include/osgViewer/api/X11/GraphicsHandleX11
+@@ -17,7 +17,7 @@
+ #include <osgViewer/Export>
+ 
+ 
+-#if defined(OSG_GLES1_AVAILABLE) || defined(OSG_GLES2_AVAILABLE)
++#if defined(OSG_GLES1_AVAILABLE) || defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+     #define OSG_USE_EGL
+     #include <X11/X.h>
+     #include <X11/Xlib.h>
+diff -ru a/src/osg/GLExtensions.cpp b/src/osg/GLExtensions.cpp
+--- a/src/osg/GLExtensions.cpp
++++ b/src/osg/GLExtensions.cpp
+@@ -333,6 +333,8 @@
+     #if defined(__ANDROID__)
+         #if defined(OSG_GLES1_AVAILABLE)
+             static void *handle = dlopen("libGLESv1_CM.so", RTLD_NOW);
++        #elif defined(OSG_GLES3_AVAILABLE)
++            static void *handle = dlopen("libGLESv3.so", RTLD_NOW);
+         #elif defined(OSG_GLES2_AVAILABLE)
+             static void *handle = dlopen("libGLESv2.so", RTLD_NOW);
+         #elif defined(OSG_GL1_AVAILABLE)
+diff -ru a/src/osg/State.cpp b/src/osg/State.cpp
+--- a/src/osg/State.cpp
++++ b/src/osg/State.cpp
+@@ -1260,7 +1260,13 @@
+     {
+         if (replace(source, originalStr, newStr))
+         {
++#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
++            // GLSL ES: these declarations may be inserted ahead of the shader's own default precision
++            // statements (and fragment shaders have no default float precision), so be explicit.
++            source.insert(declPos, qualifier + std::string("highp ") + declarationPrefix + newStr + std::string(";\n"));
++#else
+             source.insert(declPos, qualifier + declarationPrefix + newStr + std::string(";\n"));
++#endif
+         }
+     }
+ 
+diff -ru a/src/osg/Texture.cpp b/src/osg/Texture.cpp
+--- a/src/osg/Texture.cpp
++++ b/src/osg/Texture.cpp
+@@ -2026,7 +2026,10 @@
+         glTexParameterf(target, GL_TEXTURE_MAX_LOD, _maxlod);
+     }
+ 
++#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
++    // GL_TEXTURE_LOD_BIAS is not a texture parameter in GLES.
+     glTexParameterf(target, GL_TEXTURE_LOD_BIAS, _lodbias);
++#endif
+ 
+     getTextureParameterDirty(state.getContextID()) = false;
+ 
+diff -ru a/src/osgViewer/GraphicsWindowX11.cpp b/src/osgViewer/GraphicsWindowX11.cpp
+--- a/src/osgViewer/GraphicsWindowX11.cpp
++++ b/src/osgViewer/GraphicsWindowX11.cpp
+@@ -876,7 +876,11 @@
+         #else
+             EGLint contextAttribs[] = {
+                  EGL_CONTEXT_CLIENT_VERSION,
++            #if defined(OSG_GLES3_AVAILABLE)
++                3,
++            #else
+                 2,
++            #endif
+                 EGL_NONE
+             };
+         #endif
