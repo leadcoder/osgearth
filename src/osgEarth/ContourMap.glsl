@@ -69,7 +69,7 @@ void oe_contour_fragment( inout vec4 color )
 {
     if (oe_elev_tex > 0)
     {
-        float offset = 0;
+        float offset = 0.0;
 #ifdef OE_USE_GEOID
         offset = oe_contour_offset;
 #endif
@@ -97,7 +97,7 @@ in vec4 oe_layer_tilec;
 
 void oe_contour_fragment(inout vec4 color)
 {
-    float offset = 0;
+    float offset = 0.0;
 #ifdef OE_USE_GEOID
     offset = oe_contour_offset;
 #endif

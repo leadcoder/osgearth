@@ -76,6 +76,10 @@ ShaderFactory::getGLSLHeader()
             {
                 buf << "\nprecision highp samplerBuffer;";
             }
+            // GLSL ES has no 64-bit integers. Bindless handles are only used on the NVIDIA GL4 path (never
+            // enabled under GLES), but osgEarth's varying scanner ignores #ifdefs and still declares
+            // GL4-branch varyings such as "flat out uint64_t ...". Map the type so those declarations compile.
+            buf << "\n#define uint64_t uvec2";
 #else
             buf << "#version " << version;
             if (GLUtils::useNVGL())
