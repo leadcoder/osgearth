@@ -25,7 +25,24 @@ diff -ru a/src/osg/GLExtensions.cpp b/src/osg/GLExtensions.cpp
 diff -ru a/src/osg/State.cpp b/src/osg/State.cpp
 --- a/src/osg/State.cpp
 +++ b/src/osg/State.cpp
-@@ -1260,7 +1260,13 @@
+@@ -1098,6 +1098,16 @@
+             setUpVertexAttribAlias(_texCoordAliasList[i], base+i, gl_MultiTexCoord.str(), osg_MultiTexCoord.str(), "vec4 ");
+         }
+     }
++
++    // Without the legacy vertex array functions (GLES, GL3 core), VertexArrayState only checks that a
++    // dispatcher exists, not its slot, so assignAllDispatchers() would keep the old alias locations.
++    // Rebuild the global VertexArrayState so its dispatchers match the new aliasing layout.
++    if (_globalVertexArrayState.valid())
++    {
++        _globalVertexArrayState = new VertexArrayState(this);
++        _globalVertexArrayState->assignAllDispatchers();
++        setCurrentToGlobalVertexArrayState();
++    }
+ }
+ 
+ 
+@@ -1260,7 +1270,13 @@
      {
          if (replace(source, originalStr, newStr))
          {
