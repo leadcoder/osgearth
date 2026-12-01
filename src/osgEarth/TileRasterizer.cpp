@@ -301,6 +301,22 @@ TileRasterizer::Renderer::query(osg::State& state)
     if (_query)
         _query->getResult(&samples);
 
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+    // GLES has no glGetTexImage. Report no samples so callers produce no image instead of
+    // reading back an uninitialized PBO.
+    // TODO: GLES readback via glReadPixels from the RTT framebuffer into the PBO.
+    if (samples > 0)
+    {
+        static bool s_warned = false;
+        if (!s_warned)
+        {
+            s_warned = true;
+            OE_WARN << LC << "Texture readback is not supported under GLES; rasterized tiles will be empty" << std::endl;
+        }
+        samples = 0;
+    }
+#endif
+
     if (samples > 0)
     {
         // make the target texture current so we can read it back.
@@ -309,6 +325,7 @@ TileRasterizer::Renderer::query(osg::State& state)
         // begin the asynchronous transfer from texture to PBO
         _pbo->bind();
 
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
         // should return immediately
         glGetTexImage(
             _tex->getTextureTarget(),
@@ -316,6 +333,7 @@ TileRasterizer::Renderer::query(osg::State& state)
             _tex->getSourceFormat(),
             _tex->getSourceType(),
             nullptr);
+#endif
 
         if (_cbo)
         {

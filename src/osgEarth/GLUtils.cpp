@@ -39,6 +39,11 @@ using namespace osgEarth;
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif
 
+#ifndef GL_TEXTURE_1D
+// Not in GLES; only compared against when reporting texture diagnostics.
+#define GL_TEXTURE_1D 0x0DE0
+#endif
+
 #ifndef GL_LINE_SMOOTH
 #define GL_LINE_SMOOTH 0x0B20
 #endif
@@ -2099,7 +2104,13 @@ ComputeImageSession::render(osg::State* state)
 
     // Post an async readback to the GL queue
     ext->glBindBuffer(GL_PIXEL_PACK_BUFFER_ARB, _pbo);
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+    // GLES has no glGetTexImage; the PBO keeps its previous (undefined) contents.
+    // TODO: GLES readback via glReadPixels from a framebuffer with the texture attached.
+    OE_WARN << LC << "ComputeImageSession readback is not supported under GLES" << std::endl;
+#else
     glGetTexImage(GL_TEXTURE_2D, 0, _image->getPixelFormat(), _image->getDataType(), 0);
+#endif
     ext->glBindBuffer(GL_PIXEL_PACK_BUFFER_ARB, 0);
 }
 
