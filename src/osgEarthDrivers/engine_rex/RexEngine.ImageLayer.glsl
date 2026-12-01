@@ -41,7 +41,7 @@ uniform int oe_layer_uid;
 uniform int oe_layer_order;
 
 #ifdef OE_TERRAIN_MORPH_IMAGERY
-uniform bool oe_layer_morphImagery = true;
+uniform bool oe_layer_morphImagery; // default (true) set by RexTerrainEngineNode
 uniform sampler2D oe_layer_texParent;
 uniform float oe_layer_texParentExists;
 in vec2 oe_layer_texcParent;

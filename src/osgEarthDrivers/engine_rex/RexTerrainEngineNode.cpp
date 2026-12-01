@@ -1341,6 +1341,11 @@ RexTerrainEngineNode::updateState()
             _terrainSS->addUniform(new osg::Uniform(
                 "oe_layer_order", (int)0));
 
+            // default for imagery morphing; ImageLayer::setMorphImagery overrides it per layer.
+            // Set here instead of as a GLSL uniform initializer, which GLSL ES does not allow.
+            _terrainSS->addUniform(new osg::Uniform(
+                "oe_layer_morphImagery", true));
+
             if (_requirements.elevationTextures)
             {
                 // Compute an elevation texture sampling scale/bias so we sample elevation data on center
