@@ -138,7 +138,12 @@ Cheapest to most realistic:
   - `ContourMap.glsl`: float literals.
   - Earlier GLES checks used a minimal viewer setup without `GL3RealizeOperation`; always verify through
     `MapNodeHelper` (what `osgearth_viewer` uses).
-  - Not yet verified on GLES: lighting, sky, features.
+- **Status: close-up and lighting (2026-12-02), no code changes needed.** Mt Rainier (90 m DEM) side view at
+  pitch -3, 40 km: relief and silhouette render on GLES; with `<sky_gl hours="16" ambient="0.2"/>` the terrain is
+  Phong-lit (normals OK). GLES frames are pixel-identical to desktop (ContourMap variant within 3/255).
+  Log depth (on by default in `MapNodeHelper`) works.
+  - `--sky` always picks `sky_simple` for geographic maps, which is not built on GLES; use `<sky_gl/>` for now.
+  - Not yet verified on GLES: `sky_simple` (atmosphere), features/annotations, text, models.
 
 ### Phase 3 — Android
 - `arm64-android` (+ `x86_64-android` for the emulator) triplets with the NDK.
