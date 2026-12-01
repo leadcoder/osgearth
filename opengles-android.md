@@ -126,7 +126,19 @@ Cheapest to most realistic:
   - Debug aids: `OSGEARTH_DUMP_SHADERS=1` (merged sources), `MESA_DEBUG=1` (names the failing GL call).
   - Desktop verified (`build/desktop`): `osgearth_tests` unchanged (181/187, same 6 failures + exit segfault);
     `simple.earth` and `composite_elevation.earth` frames are pixel-identical to the pre-change build; no shader errors.
-  - Not yet verified on GLES: elevation, lighting, sky, features.
+- **Status: elevation (2026-12-02).** `composite_elevation.earth` (ContourMap over GDAL elevation) renders on GLES
+  and matches the desktop frame (max 3/255 difference); `simple.earth` is pixel-identical to desktop.
+  - Root cause of an all-blank GLES view with `osgearth_viewer`: `GL3RealizeOperation` switches OSG to NVIDIA-style
+    attribute aliasing, but in OSG builds without legacy vertex array functions (GLES, GL3 core)
+    `VertexArrayState::correctArrayDispatchAssigned()` only checks that a dispatcher exists, so the global
+    VertexArrayState kept the compact slots (normal 1, texcoord0 3) while programs bound NVIDIA slots (2, 8).
+    osg patch: `State::resetVertexAttributeAlias()` rebuilds the global VertexArrayState.
+  - `uint64_t` shim (`#define uint64_t uvec2`) in the GLES shader header and right after the merged directives:
+    the varying scanner ignores `#ifdef OE_USE_GL4` and declares bindless-handle varyings (ContourMap, Slug).
+  - `ContourMap.glsl`: float literals.
+  - Earlier GLES checks used a minimal viewer setup without `GL3RealizeOperation`; always verify through
+    `MapNodeHelper` (what `osgearth_viewer` uses).
+  - Not yet verified on GLES: lighting, sky, features.
 
 ### Phase 3 — Android
 - `arm64-android` (+ `x86_64-android` for the emulator) triplets with the NDK.
