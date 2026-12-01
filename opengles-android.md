@@ -124,7 +124,9 @@ Cheapest to most realistic:
   - `Capabilities.cpp`: GLES treated as core profile (no `GL_CONTEXT_PROFILE_MASK` query, no point-sprite enable);
     `GL_MAX_VERTEX_OUTPUT_COMPONENTS` instead of `GL_MAX_VERTEX_VARYING_COMPONENTS`.
   - Debug aids: `OSGEARTH_DUMP_SHADERS=1` (merged sources), `MESA_DEBUG=1` (names the failing GL call).
-  - Not yet verified: desktop build/tests with these shader changes; elevation, lighting, sky, features.
+  - Desktop verified (`build/desktop`): `osgearth_tests` unchanged (181/187, same 6 failures + exit segfault);
+    `simple.earth` and `composite_elevation.earth` frames are pixel-identical to the pre-change build; no shader errors.
+  - Not yet verified on GLES: elevation, lighting, sky, features.
 
 ### Phase 3 — Android
 - `arm64-android` (+ `x86_64-android` for the emulator) triplets with the NDK.
@@ -141,7 +143,7 @@ Cheapest to most realistic:
 
 - The vcpkg `x64-linux` triplet builds OSG **static**: plugins are `.a` and the X11 windowing system is never
   registered, so `osgearth_viewer` cannot open a window. Desktop development uses
-  `cmake/triplets/x64-linux-osg-dynamic.cmake` (OSG shared, other deps static) in `build-osgdyn/`.
+  `cmake/triplets/x64-linux-osg-dynamic.cmake` (OSG shared, other deps static) in `build/desktop/`.
   Android (static OSG) will need `USE_GRAPHICSWINDOW`/`USE_OSGPLUGIN` in the app shell.
 - Fixed: fontconfig link error for shared osgEarth + static OSG (`CMakeLists.txt`); GCC two-phase lookup
   error for `evaluateExpression` (`ScriptEngine` header); null `VirtualProgram` deref in `PBRMaterialTests.cpp`.
