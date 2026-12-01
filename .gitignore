@@ -2,4 +2,3 @@ build
 vcpkg
 install
 imgui.ini
-build-osgdyn
