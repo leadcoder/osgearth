@@ -170,9 +170,13 @@ endif()
 find_package(OpenGL REQUIRED)
 find_package(OpenSceneGraph REQUIRED COMPONENTS osgManipulator osgShadow osgSim osgViewer osgGA osgUtil osgText osgDB osg OpenThreads)
 
-# For static builds we need to link with Fontconfig directly.
-# There is an unknown issue where the Fc symbols are not found when linking executables statically.
-if(NOT OSGEARTH_BUILD_SHARED_LIBS)
+# When OSG is static (e.g. vcpkg x64-linux), osgText's Fontconfig dependency must be linked explicitly,
+# also when osgEarth itself is built shared: libosgEarth.so absorbs libosgText.a and its unresolved Fc* symbols.
+set(OSGEARTH_OSG_IS_STATIC OFF)
+if(OSGTEXT_LIBRARY_RELEASE MATCHES "\\.a$")
+    set(OSGEARTH_OSG_IS_STATIC ON)
+endif()
+if(NOT OSGEARTH_BUILD_SHARED_LIBS OR OSGEARTH_OSG_IS_STATIC)
     find_package(Fontconfig QUIET)
     if (Fontconfig_FOUND)
         list(APPEND OPENSCENEGRAPH_LIBRARIES Fontconfig::Fontconfig)
