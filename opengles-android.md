@@ -1,0 +1,153 @@
+# osgEarth on OpenGL ES / Android — plan
+
+Goal: get osgEarth running on Android using OpenGL ES. First milestone is an **unlit globe**
+(one imagery layer, no elevation, no sky, no lighting). Full shader coverage comes later.
+
+## What already exists
+
+- **vcpkg osg port supports GLES profiles.** `ports/osg/portfile.cmake` reads `osg_OPENGL_PROFILE`
+  (`GL2`, `GL3`, `GLCORE`, `GLES2`, `GLES3`, `GLES2+GLES3`), settable from a custom triplet.
+- **Leftover GLES code in osgEarth** (from the old iOS build) guarded by `OSG_GLES*_AVAILABLE` in
+  `Capabilities.cpp`, `ShaderFactory.cpp` and `VirtualProgram.cpp` (merges all shader sources into one).
+  It has bit-rotted: `ShaderFactory::getGLSLHeader()` emits `precision highp float` without a
+  semicolon, and would produce `#version 320` without `es`.
+- **Rex has a non-GL4 path.** The `.GL4.glsl` shaders, SSBOs and `glMultiDrawElementsIndirectBindlessNV`
+  are only used when `GLUtils::useNVGL()` is true. Non-NVIDIA drivers already use the plain
+  uniform/sampler shaders (`RexEngine.vert.glsl`, `RexEngine.ImageLayer.glsl`, ...). That is the path to port.
+- `GLUtils.cpp` already enables `setUseModelViewAndProjectionUniforms(true)` and
+  `setUseVertexAttributeAliasing(true)`, which GLES requires.
+- No hard "requires GL 4.x" check at startup.
+
+## OSG override (overlay port)
+
+On X11, OSG 3.6.5 only uses EGL for GLES1/GLES2:
+
+- `include/osgViewer/api/X11/GraphicsHandleX11` defines `OSG_USE_EGL` only for
+  `OSG_GLES1_AVAILABLE || OSG_GLES2_AVAILABLE`. A pure `GLES3` build would try GLX.
+- `src/osgViewer/GraphicsWindowX11.cpp` hard-codes `EGL_CONTEXT_CLIENT_VERSION = 2`.
+
+The `GLES2+GLES3` profile avoids the first issue but also defines `OSG_GLES2_AVAILABLE`, which pushes
+osgEarth into GLES2-only fallbacks (e.g. no `gl_FragDepth`). Instead, add an overlay port
+`cmake/ports/osg` (copy of upstream + one patch) that:
+
+1. Defines `OSG_USE_EGL` for GLES3 as well.
+2. Requests client version 3.
+3. Sets `OPENGL_HEADER1` to `#include <GLES3/gl32.h>` (instead of `gl3.h`) so ES 3.2 symbols
+   (SSBO, texture buffers, geometry/tessellation enums) are declared.
+
+**Target: OpenGL ES 3.2 (`#version 320 es`).** Has SSBOs, compute, geometry/tessellation shaders;
+supported by most Android devices from ~2018 on.
+
+## Testing without Android
+
+Cheapest to most realistic:
+
+1. **Desktop Linux with an EGL GLES 3.2 context.** New triplet `cmake/triplets/x64-linux-gles.cmake`:
+   ```cmake
+   # (plus the usual x64-linux settings)
+   if(PORT STREQUAL "osg")
+       set(osg_OPENGL_PROFILE GLES3)
+   endif()
+   ```
+   Use a separate build directory. Mesa and the NVIDIA driver both expose GLES 3.2 via EGL. Same
+   compile-time `#if`s, shader headers and context type as Android, with the normal debugger,
+   RenderDoc and apitrace available.
+2. **Offline shader validation.** Run with `OSGEARTH_DUMP_SHADERS=1` and validate the dumped shaders with
+   `glslangValidator` (ES profile). Catches things lenient desktop drivers accept, e.g. uniform
+   initializers such as `uniform bool oe_layer_morphImagery = true;` in `RexEngine.ImageLayer.glsl`,
+   which are illegal in GLSL ES (~10 shader files in core + rex have this).
+3. **ANGLE** (optional): point `LD_LIBRARY_PATH` at ANGLE's `libEGL`/`libGLESv2`. That is the GLES
+   implementation on many newer Android devices, and stricter than Mesa.
+4. **Headless CI:** Mesa llvmpipe + EGL pbuffer/surfaceless to run `osgearth_tests` or screenshot comparisons.
+5. Only then: Android emulator (`x86_64-android`), then a real device.
+
+## Phases
+
+### Phase 0 — OSG on GLES, no osgEarth
+- Add the osg overlay port and the `x64-linux-gles` triplet.
+- Trim heavy deps for the experiment (aws-sdk, benchmark, GDAL tools) via a manifest feature;
+  a new triplet rebuilds all deps, and these also hurt on Android later.
+- **Done when:** a GLSL ES scene renders through EGL on X11.
+- **Status: done (2026-12-01).**
+  - Overlay port `cmake/ports/osg` (upstream port-version 29 + `gles3-egl.patch`, bumped to 30): `OSG_USE_EGL`
+    for GLES3 on X11, EGL client version 3, Android `dlopen("libGLESv3.so")` for GLES3. Portfile: GLES3 uses
+    `<GLES3/gl32.h>`; on Linux `OPENGL_gl_LIBRARY` = full path of `libGLESv2` (OSG treats it as a file dependency).
+  - Triplet `cmake/triplets/x64-linux-gles.cmake` (osg shared + GLES3, other deps static, release only).
+  - Built standalone: `vcpkg install "osg[core,tools,plugins,freetype,fontconfig]:x64-linux-gles" --classic
+    --overlay-ports=cmake/ports --overlay-triplets=cmake/triplets --x-install-root=build/gles-osg/installed`.
+  - Result: `OpenGL ES 3.2 Mesa 26.0.8`, `GLSL ES 3.20` on Intel UHD (TGL). A `#version 320 es` shader using
+    OSG aliased built-ins renders correctly; `cessna.osgb` loads and renders via `ShaderGenVisitor`.
+  - Note: plain `osgviewer cow.osgt` draws nothing on GLES3 (fixed function; `View.cpp` only runs
+    `ShaderGenVisitor` for GLES2). Deliberately not patched, it would attach programs to osgEarth state sets.
+  - Open: one `invalid enumerant` after the first `Texture2D` apply (state set in a render leaf, not from the
+    scene's own geometry). Harmless so far.
+  - Note: no `osgdb_png` in the classic install (nothing pulled in libpng); the osgEarth manifest will (gdal).
+
+### Phase 1 — osgEarth compiles against GLES
+- CMake: detect GLES from `osg/GL`; skip GL4-only modules (Prestige, Cesium, ClusterMesh/Chonk;
+  ImGui for now — its GL3 backend supports ES3 so it can come back).
+- Fix compile errors in core. Most GL4 calls go through extension function pointers, so they compile
+  and are checked at runtime. Guard the rest (`glPolygonMode`, `GL_CLAMP_TO_BORDER`, `glGetTexImage`,
+  `GL_DOUBLE`, ...) with `#if` or `Capabilities` checks.
+- ~12 core files use SSBO/compute/bindless; most can be skipped in this phase.
+- **Status: done (2026-12-01).** `build/gles` (triplet `x64-linux-gles`; examples, ImGui, Prestige, tests,
+  docs OFF) compiles and links. Only 8 compile errors in core plus the sky_simple driver:
+  - `CMakeLists.txt`: `OSGEARTH_OSG_IS_GLES` detected from `osg/GL`; `sky_simple` skipped on GLES
+    (1D textures, `glDrawBuffer` in the Bruneton precompute `eb_ogl.cpp`).
+  - `ShaderGenerator.cpp`: missing `#include <osg/Point>` in the existing GLES3 branch.
+  - `DepthPyramid.cpp`: `glGetFloatv(GL_DEPTH_RANGE)` instead of `glGetDoublev` on GLES.
+  - `GLUtils.cpp`: fallback `GL_TEXTURE_1D` define; `ComputeImageSession` readback stubbed on GLES (TODO).
+  - `TileRasterizer.cpp`: readback stubbed on GLES, reports no samples (TODO: `glReadPixels` from the RTT FBO).
+  - First run of `osgearth_viewer simple.earth`: EGL ES 3.2 context, terrain and image layer programs fail to
+    compile because of the missing `;` after `precision highp float` in `ShaderFactory::getGLSLHeader()`.
+
+### Phase 2 — unlit globe
+- `ShaderFactory.cpp`: emit `#version 320 es` plus default precision for `float`, `int`,
+  `sampler2D`, `sampler2DArray`.
+- `ShaderLoader.cpp`: shaders hard-coding `#version 430/460` get rewritten or excluded on GLES.
+- Rex: force the non-NVGL path, disable GPU tessellation and the geometry shader, fix legacy
+  shaders (uniform initializers, `gl_MultiTexCoord0` -> OSG aliased attribute).
+- Test map: one GDAL imagery layer, no elevation, no sky, no lighting.
+- Loop: `OSGEARTH_DUMP_SHADERS` -> `glslangValidator` -> fix.
+- Watch depth precision: `glClipControl` (reversed depth) is not core in GLES; check autoclip / log depth.
+- **Status: unlit globe done (2026-12-01).** `osgearth_viewer simple.earth --window 100 100 800 600` renders the
+  GeoTIFF globe on GLES 3.2 (Mesa Intel) with zero GL errors (`MESA_DEBUG=1`, `OSG_GL_ERROR_CHECKING=ON`).
+  - `ShaderFactory::getGLSLHeader()`: `#version NNN es` + `highp` default precision for float/int and all
+    sampler types without a default.
+  - `ShaderMerger.cpp`: no longer forces `#version 300 es`/`310 es`; `GL_EXT_shader_io_blocks` only for 3.10.
+  - osg overlay patch: `highp` on the `osg_*` declarations OSG injects (it converts *all* stages and inserts them
+    above our precision statements); no `GL_TEXTURE_LOD_BIAS` texture parameter under GLES.
+  - GLSL made strictly typed (valid on desktop too): `HexTiling.glsl` (loaded into every program by MapNode),
+    `RexEngine.Morphing.glsl`/`RexEngine.vert.GL4.glsl` (`float(OE_TILE_SIZE)`), `LogDepthBuffer.VertOnly.glsl`.
+  - Uniform initializers removed (illegal in GLSL ES): `oe_hex_tiler_gradient_bias`, `oe_VisibleLayer_depthOffset`
+    (both 0 = unset default), `oe_layer_morphImagery` (default `true` now set on the rex terrain state set).
+  - `Capabilities.cpp`: GLES treated as core profile (no `GL_CONTEXT_PROFILE_MASK` query, no point-sprite enable);
+    `GL_MAX_VERTEX_OUTPUT_COMPONENTS` instead of `GL_MAX_VERTEX_VARYING_COMPONENTS`.
+  - Debug aids: `OSGEARTH_DUMP_SHADERS=1` (merged sources), `MESA_DEBUG=1` (names the failing GL call).
+  - Not yet verified: desktop build/tests with these shader changes; elevation, lighting, sky, features.
+
+### Phase 3 — Android
+- `arm64-android` (+ `x86_64-android` for the emulator) triplets with the NDK.
+- Thin app shell: GLSurfaceView or NativeActivity + JNI into `osgViewer::Viewer`, wrapping the existing
+  EGL context with `GraphicsWindowEmbedded`.
+- Static plugin registration (earth plugin, rex driver, gdal).
+- Ship GDAL/PROJ data and test data as APK assets.
+
+## Risks
+- Phase 1 size is unknown until a first compile against the GLES headers.
+- Precision: GLES has no doubles; geocentric coordinates must stay relative-to-eye / tile-local.
+
+## Baseline: vanilla master on Linux (2026-12-01)
+
+- The vcpkg `x64-linux` triplet builds OSG **static**: plugins are `.a` and the X11 windowing system is never
+  registered, so `osgearth_viewer` cannot open a window. Desktop development uses
+  `cmake/triplets/x64-linux-osg-dynamic.cmake` (OSG shared, other deps static) in `build-osgdyn/`.
+  Android (static OSG) will need `USE_GRAPHICSWINDOW`/`USE_OSGPLUGIN` in the app shell.
+- Fixed: fontconfig link error for shared osgEarth + static OSG (`CMakeLists.txt`); GCC two-phase lookup
+  error for `evaluateExpression` (`ScriptEngine` header); null `VirtualProgram` deref in `PBRMaterialTests.cpp`.
+- Runtime environment: `LD_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/lib`,
+  `OSG_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/plugins`, `GDAL_DATA=<vcpkg_installed>/share/gdal`.
+- `osgearth_tests`: 181/187 pass. Remaining: PathTests (Windows drive paths on Linux), FeatureTests:300
+  (polygon crop vertex order), PBRMaterialTests (DRAM channel / render comparison mismatches), and a segfault
+  in `osgDB::Registry` static destructor at process exit.
+- GPU here: Mesa Intel UHD (TGL), GL 4.6 compatibility; Mesa also provides GLES 3.2 via EGL.
