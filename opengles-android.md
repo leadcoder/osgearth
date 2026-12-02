@@ -151,6 +151,14 @@ Cheapest to most realistic:
   EGL context with `GraphicsWindowEmbedded`.
 - Static plugin registration (earth plugin, rex driver, gdal).
 - Ship GDAL/PROJ data and test data as APK assets.
+- **Step 1 status: dependencies done (2026-12-02).** Toolchain on this machine: SDK `~/Android/Sdk` (platform 37,
+  build-tools 36), NDK 30.0.16248370, emulator AVD `Medium_Phone` (x86_64, host GPU), JDK in `~/android-studio/jbr`.
+  - `vcpkg.json`: aws-sdk (`s3`), `benchmarks`, gdal `tools` and `slughorn` (+harfbuzz) moved into default features
+    (desktop unchanged); `basisu` (unsupported on Android) and `opengl` are `!android`.
+  - Triplet `cmake/triplets/x64-android-gles.cmake` (stock x64-android, API 28, static, release, osg GLES3).
+  - `ANDROID_NDK_HOME=~/Android/Sdk/ndk/30.0.16248370 vcpkg install --triplet x64-android-gles --x-no-default-features
+    --overlay-triplets=cmake/triplets --x-install-root=build/android-x64/vcpkg_installed`: all ports including gdal,
+    proj, geos, protobuf and osg (GLES3, `<GLES3/gl32.h>`, 81 static plugins) built in 11 min, no failures.
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.

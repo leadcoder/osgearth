@@ -6,8 +6,10 @@
   "homepage": "https://github.com/gwaldron/osgearth",
   "supports": "!(x86 | wasm32)",
   "dependencies": [
-    "basisu",
-    "benchmark",
+    {
+      "name": "basisu",
+      "platform": "!android"
+    },
     "blend2d",
     "draco",
     "lerc",
@@ -16,27 +18,65 @@
       "default-features": false,
       "features": [
         "recommended-features",
-        "jpeg",
-        "tools"
+        "jpeg"
       ]
     },
     "geos",
     "freetype",
-    { "name": "harfbuzz", "default-features": false },
     "libwebp",
     "libzip",
-    "opengl",
+    {
+      "name": "opengl",
+      "platform": "!android"
+    },
     "osg",
     "protobuf",
-    "slughorn",
     "sqlite3",
     "spdlog",
-    "meshoptimizer",
-    {
-      "name": "aws-sdk-cpp",
-      "features": [
-        "s3"
+    "meshoptimizer"
+  ],
+  "default-features": [
+    "benchmarks",
+    "gdal-tools",
+    "s3",
+    "slughorn"
+  ],
+  "features": {
+    "benchmarks": {
+      "description": "Google Benchmark for osgearth_benchmarks",
+      "dependencies": [
+        "benchmark"
+      ]
+    },
+    "gdal-tools": {
+      "description": "GDAL command-line tools",
+      "dependencies": [
+        {
+          "name": "gdal",
+          "default-features": false,
+          "features": [
+            "tools"
+          ]
+        }
+      ]
+    },
+    "s3": {
+      "description": "AWS SDK for S3 support (OSGEARTH_ENABLE_S3)",
+      "dependencies": [
+        {
+          "name": "aws-sdk-cpp",
+          "features": [
+            "s3"
+          ]
+        }
+      ]
+    },
+    "slughorn": {
+      "description": "Slughorn GPU vectors and Prestige labels (OSGEARTH_ENABLE_SLUGHORN)",
+      "dependencies": [
+        { "name": "harfbuzz", "default-features": false },
+        "slughorn"
       ]
     }
-  ]
+  }
 }
