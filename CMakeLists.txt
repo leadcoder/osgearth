@@ -167,7 +167,6 @@ if(GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
 endif()
 
 # required - globally used
-find_package(OpenGL REQUIRED)
 find_package(OpenSceneGraph REQUIRED COMPONENTS osgManipulator osgShadow osgSim osgViewer osgGA osgUtil osgText osgDB osg OpenThreads)
 
 # When OSG is static (e.g. vcpkg x64-linux), osgText's Fontconfig dependency must be linked explicitly,
@@ -184,6 +183,18 @@ if(EXISTS "${OSG_INCLUDE_DIR}/osg/GL")
         set(OSGEARTH_OSG_IS_GLES ON)
         message(STATUS "OpenSceneGraph is built for OpenGL ES; skipping desktop-GL-only components")
     endif()
+endif()
+
+if(OSGEARTH_OSG_IS_GLES)
+    find_package(OpenGL REQUIRED COMPONENTS GLES3 EGL)
+    # Platforms without desktop GL (Android): provide OpenGL::GL as GLES3 + EGL so the
+    # existing OpenGL::GL consumers link against the ES libraries.
+    if(NOT TARGET OpenGL::GL)
+        add_library(OpenGL::GL INTERFACE IMPORTED)
+        set_target_properties(OpenGL::GL PROPERTIES INTERFACE_LINK_LIBRARIES "OpenGL::GLES3;OpenGL::EGL")
+    endif()
+else()
+    find_package(OpenGL REQUIRED)
 endif()
 
 if(NOT OSGEARTH_BUILD_SHARED_LIBS OR OSGEARTH_OSG_IS_STATIC)
