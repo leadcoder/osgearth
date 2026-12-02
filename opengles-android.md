@@ -166,6 +166,25 @@ Cheapest to most realistic:
     (Android) `OpenGL::GL` becomes an interface target forwarding to `OpenGL::GLES3` + `OpenGL::EGL`.
   - `Notify.cpp`: no `backtrace()` before Android API 33 (call stack left empty).
   - `libosgEarth.a` is ~410 MB because the NDK toolchain adds `-g`; stripped when packaged.
+- **Step 3 status: osgEarth runs on Android (2026-12-02).** The emulator (`Medium_Phone_API_37.0`, x86_64, guest
+  OpenGL ES 3.0 translated to Mesa Intel) shows the `simple.earth` globe full screen; one-finger drag rotates it.
+  - App: `src/applications/osgearth_android` (NativeActivity, no Java). Extracts assets (`maps`, `data`, `proj`,
+    `gdal`) to internal storage, creates an EGL ES 3 context, runs a single-threaded `osgViewer` embedded in it
+    and loads the map through `MapNodeHelper`. osgEarth + drivers linked as whole archives (static registration).
+  - APK without Gradle: target `osgearth_android_apk` runs `PackageApk.cmake` (aapt2, aapt, zipalign, apksigner
+    with Android Studio's JBR and `~/.android/debug.keystore`). Output
+    `build/android-x64/src/applications/osgearth_android/osgearth-x86_64.apk` (~37 MB).
+  - Run: `emulator -avd Medium_Phone_API_37.0 -gpu host`, `adb -s emulator-5554 install -r <apk>`,
+    `adb -s emulator-5554 shell am start -n org.osgearth.viewer/android.app.NativeActivity`,
+    logs `adb logcat -s osgEarthAndroid osgEarth OSG`, screenshot `adb exec-out screencap -p`.
+  - `Capabilities.cpp`: on Android, query the application's current EGL context (no OSG windowing system).
+  - `Notify.cpp`: spdlog logs to logcat (tag `osgEarth`) on Android.
+  - `ShaderFactory.cpp`: GLSL ES < 3.20 has no in/out interface blocks; with only vertex+fragment stages the
+    `VP_PerVertex` block becomes individual `vp_PerVertex_*` varyings.
+  - `VCPKG_OVERLAY_TRIPLETS` must be an absolute path in the CMake cache (Ninja/Make re-run CMake from the
+    build directory).
+  - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
+    script engine not linked; no surface recreation (TERM_WINDOW exits the app); arm64 device build.
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.

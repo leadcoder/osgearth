@@ -369,6 +369,65 @@ namespace
            buf << "#extension " << extension << " : enable\n";
        }
     }
+
+    // Prefix of the individual varyings that replace the VP_PerVertex interface block (see below).
+    const char* FLAT_VARYING_PREFIX = "vp_PerVertex_";
+
+    //! GLSL ES before 3.20 has no in/out interface blocks (3.10 only with an extension). Programs there
+    //! have only vertex and fragment stages, so the inter-stage block can be replaced by plain varyings.
+    bool useFlatVaryings()
+    {
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+        return Capabilities::get().getGLSLVersionInt() < 320;
+#else
+        return false;
+#endif
+    }
+
+    //! Declares each member of an emitted interface block body ("Name { [interp] [prec] type name; ... }")
+    //! as an individual varying with the given storage qualifier ("in" or "out"), named
+    //! FLAT_VARYING_PREFIX + member so the vertex outputs and fragment inputs match.
+    std::string declareBlockAsVaryings(const std::string& blockDef, const char* storage)
+    {
+        std::stringstream out;
+        std::string::size_type start = blockDef.find('{');
+        std::string::size_type end = blockDef.rfind('}');
+        if (start == std::string::npos || end == std::string::npos)
+            return out.str();
+
+        std::istringstream body(blockDef.substr(start + 1, end - start - 1));
+        std::string line;
+        while (std::getline(body, line, ';'))
+        {
+            std::istringstream tokens(line);
+            std::vector<std::string> words;
+            std::string word;
+            while (tokens >> word)
+                words.push_back(word);
+            if (words.size() < 2)
+                continue;
+
+            // Interpolation qualifiers precede the storage qualifier in GLSL ES.
+            std::string interp;
+            if (words[0] == "flat" || words[0] == "smooth" || words[0] == "noperspective")
+            {
+                interp = words[0] + " ";
+                words.erase(words.begin());
+            }
+            out << interp << storage;
+            for (size_t i = 0; i + 1 < words.size(); ++i)
+                out << " " << words[i];
+            out << " " << FLAT_VARYING_PREFIX << words.back() << ";\n";
+        }
+        return out.str();
+    }
+
+    //! Rewrites block member accesses ("vp_out.x" / "vp_in.x") to the flattened varying names.
+    std::string flattenBlockAccess(std::string source, const std::string& blockVar)
+    {
+        Strings::replaceIn(source, blockVar + ".", FLAT_VARYING_PREFIX);
+        return source;
+    }
 }
 
 
@@ -438,6 +497,9 @@ ShaderFactory::createMains(
     bool hasTES = tessEvalStage    && !tessEvalStage->empty();
     bool hasFS  = true;
     bool hasVS  = true;
+
+    // Vertex -> fragment only, and no interface blocks available: pass varyings individually.
+    const bool flatVaryings = useFlatVaryings() && !hasGS && !hasTCS && !hasTES;
 
     // where to insert the view/clip stage vertex functions:
     bool viewStageInGS  = hasGS;
@@ -580,7 +642,9 @@ ShaderFactory::createMains(
             buf << i->prec << (i->prec.empty()?"":" ") << i->declaration << "; \n";
         
         buf << "\n// Vertex stage outputs:\n";
-        if ( hasGS || hasTCS )
+        if ( flatVaryings )
+            buf << declareBlockAsVaryings(fragdata, "out");
+        else if ( hasGS || hasTCS )
             buf << "out " << vertdata << " vp_out; \n";
         else
             buf << "out " << fragdata << " vp_out; \n";
@@ -736,7 +800,8 @@ ShaderFactory::createMains(
 
         buf << "} \n";
 
-        osg::Shader* vertexShader = new osg::Shader( osg::Shader::VERTEX, buf.str() );
+        osg::Shader* vertexShader = new osg::Shader( osg::Shader::VERTEX,
+            flatVaryings ? flattenBlockAccess(buf.str(), "vp_out") : buf.str() );
         vertexShader->setName( "main(vertex)" );
         out_shaders.push_back( vertexShader );
     }
@@ -1317,7 +1382,10 @@ ShaderFactory::createMains(
         }
 
         buf << "\n// Fragment stage inputs:\n";
-        buf << "in " << fragdata << " vp_in; \n";
+        if ( flatVaryings )
+            buf << declareBlockAsVaryings(fragdata, "in");
+        else
+            buf << "in " << fragdata << " vp_in; \n";
                 
         buf <<
             "\n// Fragment stage globals:\n";
@@ -1403,7 +1471,7 @@ ShaderFactory::createMains(
         buf << "}\n";
 
         std::string str;
-        str = buf.str();
+        str = flatVaryings ? flattenBlockAccess(buf.str(), "vp_in") : buf.str();
         osg::Shader* shader = new osg::Shader( osg::Shader::FRAGMENT, str );
         shader->setName( "main(fragment)" );
         out_shaders.push_back( shader );

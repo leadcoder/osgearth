@@ -17,6 +17,10 @@
 #include <sstream>
 #include <mutex>
 
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#endif
+
 using namespace osgEarth;
 
 #define LC "[Capabilities] "
@@ -192,13 +196,23 @@ Capabilities::Capabilities() :
     osg::GraphicsContext* gc = nullptr;
     unsigned int id = 0;
 
+    // Android has no OSG windowing system to create a probe context from. If the application has made
+    // its EGL context current before osgEarth first queries the capabilities, query that context.
+    bool useCurrentContext = false;
+
     if (isHeadless)
     {
         OE_INFO << LC << "Simulating headless mode" << std::endl;
     }
     else if (isAndroid)
     {
-        OE_DEBUG << LC << "Using defaults for Android" << std::endl;
+#ifdef __ANDROID__
+        useCurrentContext = (eglGetCurrentContext() != EGL_NO_CONTEXT);
+#endif
+        if (!useCurrentContext)
+        {
+            OE_WARN << LC << "No current EGL context; using default capabilities for Android" << std::endl;
+        }
     }
     else
     {
@@ -211,7 +225,7 @@ Capabilities::Capabilities() :
         id = gc->getState()->getContextID();
     }
 
-    if (gc != nullptr)
+    if (gc != nullptr || useCurrentContext)
     {
         const osg::GL2Extensions* GL2 = osg::GL2Extensions::Get( id, true );
 

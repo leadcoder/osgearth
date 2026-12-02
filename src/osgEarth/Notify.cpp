@@ -12,6 +12,9 @@
 #ifdef OSGEARTH_HAVE_SPDLOG
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#ifdef __ANDROID__
+#include <spdlog/sinks/android_sink.h>
+#endif
 #endif
 
 #define OSGEARTH_INIT_SINGLETON_PROXY(ProxyName, Func) static struct ProxyName{ ProxyName() { Func; } } s_##ProxyName;
@@ -131,7 +134,12 @@ namespace
     {
         SpdLogNotifyHandler()
         {
+#ifdef __ANDROID__
+            // stdout is discarded on Android; log to logcat (tag "osgEarth").
+            _logger = spdlog::android_logger_mt("osgearth", "osgEarth");
+#else
             _logger = spdlog::stdout_color_mt("osgearth");
+#endif
             _logger->set_pattern("%^[%n %l]%$ %v");
             _logger->set_level(spdlog::level::debug);
         }
