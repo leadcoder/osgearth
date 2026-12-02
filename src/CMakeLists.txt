@@ -76,6 +76,11 @@ if(OSGEARTH_BUILD_TOOLS OR OSGEARTH_BUILD_EXAMPLES)
     add_subdirectory(applications)
 endif()
 
+# Android NativeActivity viewer and APK packaging:
+if(ANDROID AND OSGEARTH_BUILD_ANDROID_APP)
+    add_subdirectory(applications/osgearth_android)
+endif()
+
 # Do this LAST since we are generating the BuildConfig header
 # based on everything that's happened so far
 add_subdirectory(osgEarth)
