@@ -187,8 +187,15 @@ Cheapest to most realistic:
   runs on a Galaxy Tab S10 (SM-X730, Android 17): OpenGL ES 3.2 on Mali-G925-Immortalis MC12, GLSL ES 3.20,
   2560x1600. `simple.earth` globe renders, no shader or GL errors. The tablet can appear twice in `adb devices`
   (two USB transports); address it with `adb -t <transport_id>`.
+- **Touch and lifecycle (2026-12-02):** Android motion events become OSG multi-touch events (all pointers, with
+  BEGAN/MOVED/STATIONARY/ENDED phases and double-tap detection), so EarthManipulator's built-in gestures apply:
+  one-finger pan, pinch zoom, twist / two-finger drag rotate, double-tap goto. Touch Y is flipped to grow upwards
+  (EarthManipulator's touch deltas expect Y up). The EGL context and viewer persist across window loss; only the
+  surface is destroyed/recreated (verified with Home + relaunch on emulator and tablet: same process, map intact).
+  Pan verified with `adb shell input swipe`; pinch/twist need a real two-finger test (SELinux blocks `sendevent`
+  on the emulator image). Pan feels sensitive at 2400+ px; may need touch sensitivity scaled by density.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
-    script engine not linked; no surface recreation (TERM_WINDOW exits the app); arm64 device build.
+    script engine not linked.
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.
