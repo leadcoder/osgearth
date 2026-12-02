@@ -352,6 +352,8 @@ CallStack::CallStack()
     }
 
     free(symbol);
+#elif defined(__ANDROID__) && __ANDROID_API__ < 33
+    // Bionic only provides backtrace()/backtrace_symbols() from API 33; leave the call stack empty.
 #else
     auto trim = [](const char* in, std::string& out)
         {

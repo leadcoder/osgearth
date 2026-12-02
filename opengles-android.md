@@ -159,6 +159,13 @@ Cheapest to most realistic:
   - `ANDROID_NDK_HOME=~/Android/Sdk/ndk/30.0.16248370 vcpkg install --triplet x64-android-gles --x-no-default-features
     --overlay-triplets=cmake/triplets --x-install-root=build/android-x64/vcpkg_installed`: all ports including gdal,
     proj, geos, protobuf and osg (GLES3, `<GLES3/gl32.h>`, 81 static plugins) built in 11 min, no failures.
+- **Step 2 status: osgEarth builds for Android (2026-12-02).** `build/android-x64` (Ninja; vcpkg toolchain chain-loading
+  the NDK toolchain, `ANDROID_ABI=x86_64`, `ANDROID_PLATFORM=28`, `VCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON`, static;
+  tools, examples, ImGui, Prestige, tests, docs OFF): `libosgEarth.a` + 24 static driver plugins.
+  - `CMakeLists.txt`: with a GLES OSG, `find_package(OpenGL COMPONENTS GLES3 EGL)`; where no desktop GL exists
+    (Android) `OpenGL::GL` becomes an interface target forwarding to `OpenGL::GLES3` + `OpenGL::EGL`.
+  - `Notify.cpp`: no `backtrace()` before Android API 33 (call stack left empty).
+  - `libosgEarth.a` is ~410 MB because the NDK toolchain adds `-g`; stripped when packaged.
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.
