@@ -194,6 +194,13 @@ Cheapest to most realistic:
   surface is destroyed/recreated (verified with Home + relaunch on emulator and tablet: same process, map intact).
   Pan verified with `adb shell input swipe`; pinch/twist need a real two-finger test (SELinux blocks `sendevent`
   on the emulator image). Pan feels sensitive at 2400+ px; may need touch sensitivity scaled by density.
+- **Crash when zooming (2026-12-02), fixed in `LayerDrawable.cpp` (upstream bug, also on desktop master):**
+  REX tiles draw through OSG's shared `VertexArrayState`, which caches the last `osg::Array*` per attribute
+  and skips re-specifying it when the pointer and modified count match. After a tile is retired its arrays
+  and VBOs are freed; a new tile array at the same address was treated as already set up while its attribute
+  binding pointed at a deleted buffer, so `glDrawElements` read a buffer offset as client memory.
+  `LayerDrawableGL3::drawImplementation` now clears the cached arrays once per draw. Reproduced with a
+  close-range fly-to stress test (crash within 9-56 s on master); 5 runs / ~1000 s clean with the fix.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 
