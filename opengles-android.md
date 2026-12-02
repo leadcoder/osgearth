@@ -183,6 +183,10 @@ Cheapest to most realistic:
     `VP_PerVertex` block becomes individual `vp_PerVertex_*` varyings.
   - `VCPKG_OVERLAY_TRIPLETS` must be an absolute path in the CMake cache (Ninja/Make re-run CMake from the
     build directory).
+- **Device status (2026-12-02):** arm64 build (`build/android-arm64`, triplet `arm64-android-gles`, no code changes)
+  runs on a Galaxy Tab S10 (SM-X730, Android 17): OpenGL ES 3.2 on Mali-G925-Immortalis MC12, GLSL ES 3.20,
+  2560x1600. `simple.earth` globe renders, no shader or GL errors. The tablet can appear twice in `adb devices`
+  (two USB transports); address it with `adb -t <transport_id>`.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked; no surface recreation (TERM_WINDOW exits the app); arm64 device build.
 
