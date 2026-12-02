@@ -6,11 +6,17 @@
 // osgEarth Android viewer: a NativeActivity (no Java) that renders an earth file with OpenGL ES 3.
 //
 // Startup: extract the bundled assets (maps, data, PROJ and GDAL data) to internal storage, create an
-// EGL ES 3 context on the activity window, then run a single-threaded osgViewer embedded in that context.
-// The EGL context must be current before osgEarth initializes, because osgEarth::Capabilities queries
-// the current context on Android (there is no OSG windowing system to create a probe context).
+// EGL ES 3 context, then run a single-threaded osgViewer embedded in that context. The EGL context must be
+// current before osgEarth initializes, because osgEarth::Capabilities queries the current context on
+// Android (there is no OSG windowing system to create a probe context).
 //
-// Input: a one-finger drag is fed to the EarthManipulator as a left mouse drag.
+// Lifecycle: the EGL context and the viewer live for the whole activity. Losing the window (home, app
+// switch, screen off) only destroys the window surface and pauses rendering; a new window gets a new
+// surface on the same context, so GL objects and the loaded map survive. Size changes are picked up every
+// frame. Destroying the activity ends the process (see android_main).
+//
+// Input: Android motion events become OSG multi-touch events, which EarthManipulator maps to pan (one
+// finger), zoom (pinch), rotate (twist / two-finger drag) and zoom-in (double tap).
 
 #include <android_native_app_glue.h>
 #include <android/asset_manager.h>
@@ -26,6 +32,9 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -83,23 +92,36 @@ namespace
         return ok;
     }
 
-    //! EGL display/surface/context plus the viewer that renders into them. Owned by android_main;
-    //! everything runs on the native activity's main thread.
+    //! EGL objects, the viewer and lifecycle state. Owned by android_main; everything runs on the native
+    //! activity's thread. The display, config, context and viewer persist across window loss; the surface
+    //! exists only while the activity has a window.
     struct Engine
     {
         android_app* app = nullptr;
         std::string dataRoot;
 
         EGLDisplay display = EGL_NO_DISPLAY;
-        EGLSurface surface = EGL_NO_SURFACE;
+        EGLConfig config = nullptr;
         EGLContext context = EGL_NO_CONTEXT;
+        EGLSurface surface = EGL_NO_SURFACE;
         EGLint width = 0, height = 0;
 
         osg::ref_ptr<osgViewer::Viewer> viewer;
+        osg::observer_ptr<osgViewer::GraphicsWindow> window;
+
+        bool resumed = false;      // between APP_CMD_RESUME and APP_CMD_PAUSE
+
+        // double-tap detection for touch release events
+        std::chrono::steady_clock::time_point lastTapTime;
+        float lastTapX = 0.0f, lastTapY = 0.0f;
+
+        //! Rendering needs a surface, a viewer and a resumed activity.
+        bool canRender() const { return surface != EGL_NO_SURFACE && viewer.valid() && resumed; }
     };
 
-    //! Creates an ES 3 context with a 24-bit depth buffer on the activity window and makes it current.
-    bool initEGL(Engine& e)
+    //! Initializes the EGL display and creates an ES 3 context (8-bit RGBA, 24-bit depth, 8-bit stencil).
+    //! Called once; the context outlives window surfaces.
+    bool initEGLContext(Engine& e)
     {
         e.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (e.display == EGL_NO_DISPLAY || !eglInitialize(e.display, nullptr, nullptr))
@@ -116,30 +138,53 @@ namespace
             EGL_STENCIL_SIZE, 8,
             EGL_NONE
         };
-        EGLConfig config;
         EGLint numConfigs = 0;
-        if (!eglChooseConfig(e.display, configAttribs, &config, 1, &numConfigs) || numConfigs < 1)
+        if (!eglChooseConfig(e.display, configAttribs, &e.config, 1, &numConfigs) || numConfigs < 1)
         {
             LOGE("eglChooseConfig found no ES3 config with depth 24");
             return false;
         }
 
-        e.surface = eglCreateWindowSurface(e.display, config, e.app->window, nullptr);
         const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
-        e.context = eglCreateContext(e.display, config, EGL_NO_CONTEXT, contextAttribs);
-        if (e.surface == EGL_NO_SURFACE || e.context == EGL_NO_CONTEXT ||
-            !eglMakeCurrent(e.display, e.surface, e.surface, e.context))
+        e.context = eglCreateContext(e.display, e.config, EGL_NO_CONTEXT, contextAttribs);
+        if (e.context == EGL_NO_CONTEXT)
         {
-            LOGE("EGL surface/context creation failed: 0x%x", eglGetError());
+            LOGE("eglCreateContext failed: 0x%x", eglGetError());
             return false;
         }
+        return true;
+    }
 
+    //! Creates a window surface for the current activity window and makes the context current on it.
+    bool createSurface(Engine& e)
+    {
+        e.surface = eglCreateWindowSurface(e.display, e.config, e.app->window, nullptr);
+        if (e.surface == EGL_NO_SURFACE)
+        {
+            LOGE("eglCreateWindowSurface failed: 0x%x", eglGetError());
+            return false;
+        }
+        if (!eglMakeCurrent(e.display, e.surface, e.surface, e.context))
+        {
+            LOGE("eglMakeCurrent failed: 0x%x", eglGetError());
+            return false;
+        }
         eglQuerySurface(e.display, e.surface, EGL_WIDTH, &e.width);
         eglQuerySurface(e.display, e.surface, EGL_HEIGHT, &e.height);
-        LOGI("EGL ready %dx%d: %s / %s / %s", e.width, e.height,
+        LOGI("Surface %dx%d: %s / %s / %s", e.width, e.height,
             (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER),
             (const char*)glGetString(GL_SHADING_LANGUAGE_VERSION));
         return true;
+    }
+
+    //! Releases the context from the surface and destroys the surface; the context and viewer remain.
+    void destroySurface(Engine& e)
+    {
+        if (e.surface == EGL_NO_SURFACE)
+            return;
+        eglMakeCurrent(e.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroySurface(e.display, e.surface);
+        e.surface = EGL_NO_SURFACE;
     }
 
     //! Builds the viewer embedded in the current EGL context and loads the earth file through
@@ -150,9 +195,11 @@ namespace
 
         e.viewer = new osgViewer::Viewer();
         e.viewer->setThreadingModel(osgViewer::ViewerBase::SingleThreaded);
-        e.viewer->setUpViewerAsEmbeddedInWindow(0, 0, e.width, e.height);
+        e.window = e.viewer->setUpViewerAsEmbeddedInWindow(0, 0, e.width, e.height);
+        // Touch points are passed with Y flipped to grow upwards (see onInputEvent): EarthManipulator's touch
+        // gestures use raw point deltas and expect Y up, and picking (double-tap goto) must agree with that.
         e.viewer->getEventQueue()->getCurrentEventState()->setMouseYOrientation(
-            osgGA::GUIEventAdapter::Y_INCREASING_DOWNWARDS);
+            osgGA::GUIEventAdapter::Y_INCREASING_UPWARDS);
         e.viewer->setCameraManipulator(new osgEarth::Util::EarthManipulator());
 
         std::string earthFile = e.dataRoot + "/" + EARTH_FILE;
@@ -176,19 +223,39 @@ namespace
         return true;
     }
 
-    //! Releases the viewer's GL objects (context still current) and destroys the EGL objects.
+    //! Tells the viewer about a new surface size (rotation, multi-window, resized window).
+    void updateViewportSize(Engine& e)
+    {
+        EGLint w = 0, h = 0;
+        eglQuerySurface(e.display, e.surface, EGL_WIDTH, &w);
+        eglQuerySurface(e.display, e.surface, EGL_HEIGHT, &h);
+        if ((w == e.width && h == e.height) || w <= 0 || h <= 0)
+            return;
+        e.width = w;
+        e.height = h;
+        if (e.window.valid())
+            e.window->resized(0, 0, w, h);
+        e.viewer->getEventQueue()->windowResize(0, 0, w, h);
+        LOGI("Surface resized to %dx%d", w, h);
+    }
+
+    //! Releases the viewer's GL objects (with the context current) and destroys all EGL objects.
     void shutdown(Engine& e)
     {
+        if (e.display != EGL_NO_DISPLAY && e.context != EGL_NO_CONTEXT && e.surface == EGL_NO_SURFACE)
+        {
+            // GL objects can only be released with the context current; it has no surface right now.
+            eglMakeCurrent(e.display, EGL_NO_SURFACE, EGL_NO_SURFACE, e.context);
+        }
         e.viewer = nullptr;
+        destroySurface(e);
         if (e.display != EGL_NO_DISPLAY)
         {
             eglMakeCurrent(e.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if (e.context != EGL_NO_CONTEXT) eglDestroyContext(e.display, e.context);
-            if (e.surface != EGL_NO_SURFACE) eglDestroySurface(e.display, e.surface);
             eglTerminate(e.display);
         }
         e.display = EGL_NO_DISPLAY;
-        e.surface = EGL_NO_SURFACE;
         e.context = EGL_NO_CONTEXT;
     }
 
@@ -199,39 +266,115 @@ namespace
         switch (cmd)
         {
         case APP_CMD_INIT_WINDOW:
-            if (app->window && !e.viewer.valid())
+            if (!app->window)
+                break;
+            if (e.context == EGL_NO_CONTEXT && !initEGLContext(e))
             {
-                if (!initEGL(e) || !initViewer(e))
+                ANativeActivity_finish(app->activity);
+                break;
+            }
+            if (!createSurface(e))
+            {
+                ANativeActivity_finish(app->activity);
+                break;
+            }
+            if (!e.viewer.valid())
+            {
+                if (!initViewer(e))
                     ANativeActivity_finish(app->activity);
             }
+            else
+            {
+                // Same context, new window: keep everything, just adopt the (possibly new) size.
+                e.window->resized(0, 0, e.width, e.height);
+                e.viewer->getEventQueue()->windowResize(0, 0, e.width, e.height);
+                LOGI("Resumed rendering on a new surface");
+            }
             break;
+
         case APP_CMD_TERM_WINDOW:
-            // Keep it simple for now: no surface recreation. Tear down and leave.
-            shutdown(e);
-            ANativeActivity_finish(app->activity);
+            destroySurface(e);
+            LOGI("Window lost; rendering paused");
             break;
+
+        case APP_CMD_RESUME:
+            e.resumed = true;
+            break;
+
+        case APP_CMD_PAUSE:
+            e.resumed = false;
+            break;
+
         default:
             break;
         }
     }
 
-    //! Feeds a single-finger drag to the viewer as a left mouse button drag.
+    //! Converts an Android motion event (all active pointers) into one OSG multi-touch event.
+    //! The pointer that triggered the action gets BEGAN/ENDED; the others MOVED or STATIONARY.
     int32_t onInputEvent(android_app* app, AInputEvent* event)
     {
         Engine& e = *static_cast<Engine*>(app->userData);
         if (!e.viewer.valid() || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION)
             return 0;
 
-        osgGA::EventQueue* queue = e.viewer->getEventQueue();
-        const float x = AMotionEvent_getX(event, 0);
-        const float y = AMotionEvent_getY(event, 0);
-        switch (AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK)
+        const int32_t action = AMotionEvent_getAction(event);
+        const int32_t actionMasked = action & AMOTION_EVENT_ACTION_MASK;
+        const size_t actionIndex =
+            (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+
+        using GEA = osgGA::GUIEventAdapter;
+        GEA::TouchPhase actionPhase, otherPhase;
+        switch (actionMasked)
         {
-        case AMOTION_EVENT_ACTION_DOWN: queue->mouseButtonPress(x, y, 1); break;
-        case AMOTION_EVENT_ACTION_MOVE: queue->mouseMotion(x, y); break;
+        case AMOTION_EVENT_ACTION_DOWN:
+        case AMOTION_EVENT_ACTION_POINTER_DOWN:
+            actionPhase = GEA::TOUCH_BEGAN; otherPhase = GEA::TOUCH_STATIONERY; break;
+        case AMOTION_EVENT_ACTION_MOVE:
+            actionPhase = GEA::TOUCH_MOVED; otherPhase = GEA::TOUCH_MOVED; break;
+        case AMOTION_EVENT_ACTION_POINTER_UP:
         case AMOTION_EVENT_ACTION_UP:
-        case AMOTION_EVENT_ACTION_CANCEL: queue->mouseButtonRelease(x, y, 1); break;
-        default: return 0;
+        case AMOTION_EVENT_ACTION_CANCEL:
+            actionPhase = GEA::TOUCH_ENDED; otherPhase = GEA::TOUCH_STATIONERY; break;
+        default:
+            return 0;
+        }
+
+        // Double tap: a final release close in time and space to the previous one.
+        unsigned tapCount = 1;
+        const bool lastUp = actionMasked == AMOTION_EVENT_ACTION_UP;
+        if (lastUp)
+        {
+            auto now = std::chrono::steady_clock::now();
+            const float x = AMotionEvent_getX(event, 0), y = AMotionEvent_getY(event, 0);
+            const float slop = 0.05f * (float)std::max(e.width, e.height);
+            if (now - e.lastTapTime < std::chrono::milliseconds(300) &&
+                std::hypot(x - e.lastTapX, y - e.lastTapY) < slop)
+            {
+                tapCount = 2;
+            }
+            e.lastTapTime = now;
+            e.lastTapX = x;
+            e.lastTapY = y;
+        }
+
+        osgGA::EventQueue* queue = e.viewer->getEventQueue();
+        GEA* ea = nullptr;
+        const size_t count = AMotionEvent_getPointerCount(event);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const unsigned id = (unsigned)AMotionEvent_getPointerId(event, i);
+            // Android Y grows downwards; flip to the Y-up convention set up in initViewer.
+            const float x = AMotionEvent_getX(event, i), y = (float)e.height - AMotionEvent_getY(event, i);
+            const GEA::TouchPhase phase = (i == actionIndex) ? actionPhase : otherPhase;
+            if (ea)
+                ea->addTouchPoint(id, phase, x, y, tapCount);
+            else if (actionPhase == GEA::TOUCH_BEGAN)
+                ea = queue->touchBegan(id, phase, x, y);
+            else if (lastUp || actionMasked == AMOTION_EVENT_ACTION_CANCEL)
+                ea = queue->touchEnded(id, phase, x, y, tapCount);
+            else
+                ea = queue->touchMoved(id, phase, x, y);
         }
         return 1;
     }
@@ -264,27 +407,42 @@ void android_main(android_app* app)
     {
         int events = 0;
         android_poll_source* source = nullptr;
-        // Block while there is nothing to render; otherwise drain events and draw a frame.
-        const int timeout = engine.viewer.valid() ? 0 : -1;
-        while (ALooper_pollOnce(timeout, nullptr, &events, reinterpret_cast<void**>(&source)) >= 0)
+        // Block while there is nothing to render; otherwise process pending events and draw a frame.
+        while (ALooper_pollOnce(engine.canRender() ? 0 : -1, nullptr, &events,
+            reinterpret_cast<void**>(&source)) >= 0)
         {
             if (source)
                 source->process(app, source);
             if (app->destroyRequested)
             {
                 shutdown(engine);
-                // Static singletons (osgDB/osgEarth registries) are not safe to tear down or re-use
-                // across activity instances; end the process. TODO: proper lifecycle handling.
+                // osgDB/osgEarth static registries are not safe to tear down or reuse if Android starts a new
+                // activity instance in this process, so end the process with the activity.
                 _exit(0);
             }
-            if (engine.viewer.valid())
+            if (engine.canRender())
                 break;
         }
 
-        if (engine.viewer.valid())
+        if (engine.canRender())
         {
+            updateViewportSize(engine);
             engine.viewer->frame();
-            eglSwapBuffers(engine.display, engine.surface);
+            if (!eglSwapBuffers(engine.display, engine.surface))
+            {
+                const EGLint err = eglGetError();
+                if (err == EGL_CONTEXT_LOST)
+                {
+                    // The driver dropped the context and every GL object with it. osgEarth cannot rebuild
+                    // its GL state in place, so close the activity cleanly instead of rendering garbage.
+                    LOGE("EGL context lost; closing");
+                    ANativeActivity_finish(app->activity);
+                }
+                else if (err != EGL_BAD_SURFACE)
+                {
+                    LOGE("eglSwapBuffers failed: 0x%x", err);
+                }
+            }
         }
     }
 }
