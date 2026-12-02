@@ -43,6 +43,11 @@ elseif(VCPKG_TARGET_IS_WINDOWS)
     list(APPEND OPTIONS -D_OPENTHREADS_ATOMIC_USE_WIN32_INTERLOCKED=1 -D_OPENTHREADS_ATOMIC_USE_GCC_BUILTINS=0)
 elseif(VCPKG_TARGET_IS_IOS)
     # handled by osg
+elseif(VCPKG_TARGET_IS_ANDROID)
+    # osgEarth: the OpenThreads atomics check uses try_run, which cannot run when cross-compiling. Without a
+    # backend, OpenThreads::Atomic (and so osg::Referenced ref counting) silently falls back to non-atomic
+    # ++/--, which corrupts reference counts under osgEarth's worker threads. The NDK clang has the builtins.
+    list(APPEND OPTIONS -D_OPENTHREADS_ATOMIC_USE_WIN32_INTERLOCKED=0 -D_OPENTHREADS_ATOMIC_USE_GCC_BUILTINS=1)
 elseif(VCPKG_CROSSCOMPILING)
     message(WARNING "Atomics detection may fail for cross builds. You can set osg cmake variables in a custom triplet.")
 endif()

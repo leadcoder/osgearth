@@ -201,6 +201,14 @@ Cheapest to most realistic:
   binding pointed at a deleted buffer, so `glDrawElements` read a buffer offset as client memory.
   `LayerDrawableGL3::drawImplementation` now clears the cached arrays once per draw. Reproduced with a
   close-range fly-to stress test (crash within 9-56 s on master); 5 runs / ~1000 s clean with the fix.
+- **Android-only crashes in tile creation workers (2026-12-03), fixed in the osg overlay portfile:** OpenThreads
+  detects its atomics backend with `try_run`, which cannot run when cross-compiling, so the Android osg had none:
+  `OpenThreads::Atomic` (and with it `osg::Referenced` ref counting) fell back to plain non-atomic `++/--`.
+  osgEarth's worker threads then corrupted reference counts (heap errors, null derefs in
+  `TileDrawable::setElevationRaster` / `TerrainTileModelFactory`). The portfile now passes
+  `_OPENTHREADS_ATOMIC_USE_GCC_BUILTINS=1` for Android (port-version 34).
+  - Every Android build step, including Ninja re-running CMake, needs `ANDROID_NDK_HOME` in the environment
+    (vcpkg's compiler detection); otherwise it fails with "unable to detect the active compiler's information".
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 
