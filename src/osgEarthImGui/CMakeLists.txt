@@ -75,3 +75,8 @@ add_osgearth_library(
     PUBLIC_HEADERS ${LIB_HEADERS} ${IMGUI_HEADERS} ${STOCK_PANELS}
     LIBRARIES PUBLIC OpenGL::GL
     FOLDER "NodeKits")
+
+# OpenGL ES (OSG built with OPENGL_PROFILE GLES3): ImGui's OpenGL3 backend uses the ES 3 headers and "#version 300 es".
+if(OSGEARTH_OSG_IS_GLES)
+    target_compile_definitions(${LIB_NAME} PRIVATE IMGUI_IMPL_OPENGL_ES3)
+endif()

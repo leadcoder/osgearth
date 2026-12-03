@@ -10,6 +10,11 @@ set(OSGEARTH_ANDROID_KEYSTORE "$ENV{HOME}/.android/debug.keystore" CACHE FILEPAT
 
 set(NATIVE_APP_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
 
+# The GUI (menu bar, map picker, tool panels) comes from the osgEarth ImGui nodekit.
+if(NOT TARGET osgEarthImGui)
+    message(FATAL_ERROR "osgearth_android needs the ImGui nodekit: configure with -DOSGEARTH_BUILD_IMGUI_NODEKIT=ON")
+endif()
+
 # vcpkg exports the static OSG plugins as unofficial::osg::osgdb_* targets.
 find_package(unofficial-osg CONFIG REQUIRED COMPONENTS plugins)
 
@@ -31,6 +36,7 @@ target_link_libraries(osgearth_android PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_vdatum_egm96>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_stbdxt>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_scriptengine_javascript_qjs>"
+    osgEarthImGui
     unofficial::osg::osgdb_tiff
     unofficial::osg::osgdb_png
     unofficial::osg::osgdb_jpeg
