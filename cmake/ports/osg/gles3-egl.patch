@@ -92,6 +92,22 @@ diff -ru a/src/osg/Texture.cpp b/src/osg/Texture.cpp
  
      getTextureParameterDirty(state.getContextID()) = false;
  
+diff -ru a/src/osg/VertexArrayState.cpp b/src/osg/VertexArrayState.cpp
+--- a/src/osg/VertexArrayState.cpp
++++ b/src/osg/VertexArrayState.cpp
+@@ -567,7 +567,11 @@
+ namespace {
+     VertexArrayState::ArrayDispatch* getOrCreateVertexAttributeDispatch(VertexArrayState::ArrayDispatchList& list, int slot)
+     {
+-        list.resize(slot + 1);
++        // Only grow: resizing down to slot+1 dropped the generic attribute dispatchers above it, leaving
++        // null entries (crash in setVertexAttribArray) for slots not used by an alias, e.g. 1, 6, 7 with
++        // State::resetVertexAttributeAlias(false).
++        if (list.size() <= static_cast<VertexArrayState::ArrayDispatchList::size_type>(slot))
++            list.resize(slot + 1);
+         osg::ref_ptr<VertexArrayState::ArrayDispatch>& ad = list[slot];
+         if (!ad.valid())
+             ad = new VertexAttribArrayDispatch(slot);
 diff -ru a/src/osgViewer/GraphicsWindowX11.cpp b/src/osgViewer/GraphicsWindowX11.cpp
 --- a/src/osgViewer/GraphicsWindowX11.cpp
 +++ b/src/osgViewer/GraphicsWindowX11.cpp

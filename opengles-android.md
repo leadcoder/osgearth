@@ -250,8 +250,12 @@ Cheapest to most realistic:
   - `sky_simple` builds on GLES again: the Bruneton precompute code reuses its WebGL2 code paths (`EB_GLES`) and
     is never run there (needs GLSL 4.3, SimpleSkyNode falls back to O'Neil); O'Neil shaders made strictly typed.
   - osg overlay patch: `osg::PolygonOffset` and point-sprite mode support also exclude GLES3 (invalid enums).
-  - Known upstream issue (not GLES): `annotation.earth` crashes on *desktop* GL in `VertexArrayState::setArray`,
-    reproduced on untouched master with unpatched OSG; GLES is not affected.
+  - Fixed upstream OSG bug (not GLES-specific): `annotation.earth` crashed on *desktop* GL (also untouched master,
+    unpatched OSG) in `VertexArrayState::setArray(nullptr)`. `getOrCreateVertexAttributeDispatch` did
+    `list.resize(slot + 1)`, which *shrank* the generic attribute dispatcher list while the alias dispatchers were
+    assigned; with NVIDIA-style aliasing (`resetVertexAttributeAlias(false)`) slots 1, 6 and 7 stayed null, and
+    clamped annotations use slot 6 (`Clamping::AnchorAttrLocation`). The osg overlay patch now only grows the
+    list (port version 38). Compact aliasing (core profile, GLES) fills slots 0-12, which hid the bug there.
   - Missing sample data (not GLES): `cow.osg`, `red_flag.osg`, `moon_1024x512.jpg`.
 - **Features and labels in the Android app (2026-12-03, Galaxy Tab S10):** default map
   `src/applications/osgearth_android/maps/features.earth` = ReadyMap imagery/elevation + country boundaries
