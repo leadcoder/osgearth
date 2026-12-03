@@ -29,9 +29,11 @@ target_link_libraries(osgearth_android PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_cache_filesystem>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_vdatum_egm96>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_stbdxt>"
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_scriptengine_javascript_qjs>"
     unofficial::osg::osgdb_tiff
     unofficial::osg::osgdb_png
     unofficial::osg::osgdb_jpeg
+    unofficial::osg::osgdb_freetype
     unofficial::osg::osgdb_osg
     unofficial::osg::osgdb_serializers_osg
     ${OPENSCENEGRAPH_LIBRARIES}
@@ -46,10 +48,16 @@ target_link_options(osgearth_android PRIVATE "-u" "ANativeActivity_onCreate")
 set(APK_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/osgearth-${ANDROID_ABI}.apk")
 set(VCPKG_SHARE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
 set(APK_ASSETS
+    "maps=${CMAKE_CURRENT_SOURCE_DIR}/maps/features.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/simple.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/readymap.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/viewpoints.xml"
     "data=${PROJECT_SOURCE_DIR}/data/world.tif"
+    "data=${PROJECT_SOURCE_DIR}/data/world.shp"
+    "data=${PROJECT_SOURCE_DIR}/data/world.shx"
+    "data=${PROJECT_SOURCE_DIR}/data/world.dbf"
+    "data=${PROJECT_SOURCE_DIR}/data/world.prj"
+    "data=${PROJECT_SOURCE_DIR}/data/cities.gpkg"
     "proj=${VCPKG_SHARE}/proj"
     "gdal=${VCPKG_SHARE}/gdal")
 list(JOIN APK_ASSETS "|" APK_ASSETS_ARG)

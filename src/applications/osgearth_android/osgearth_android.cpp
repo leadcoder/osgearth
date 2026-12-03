@@ -40,6 +40,7 @@
 #include <osgEarth/HTTPClient>
 #include <osgEarth/Cache>
 #include <osgEarth/Registry>
+#include <osgText/Font>
 #include <curl/curl.h>
 
 #include <dirent.h>
@@ -58,6 +59,7 @@
 USE_OSGPLUGIN(tiff)
 USE_OSGPLUGIN(png)
 USE_OSGPLUGIN(jpeg)
+USE_OSGPLUGIN(freetype) // label fonts
 USE_OSGPLUGIN(osg2)
 USE_SERIALIZER_WRAPPER_LIBRARY(osg)
 USE_COMPRESSOR_WRAPPER(ZLibCompressor) // osgb compression used by the tile cache (lives in libosgDB)
@@ -66,9 +68,10 @@ USE_COMPRESSOR_WRAPPER(ZLibCompressor) // osgb compression used by the tile cach
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-// The earth file to load, relative to the extracted asset root. readymap.earth streams imagery and
-// elevation from readymap.org; maps/simple.earth is a bundled offline alternative.
-#define EARTH_FILE "maps/readymap.earth"
+// The earth file to load, relative to the extracted asset root. features.earth adds country boundaries and
+// city labels to the online ReadyMap imagery and elevation; readymap.earth (online, terrain only) and
+// simple.earth (bundled, offline) are alternatives.
+#define EARTH_FILE "maps/features.earth"
 
 // Touch gesture speeds, relative to a mouse drag of the same fraction of the viewport (see applyLayout).
 // Twist (two-finger rotate) works on the finger angle and is not scaled.
@@ -371,6 +374,20 @@ namespace
             osgEarth::Registry::instance()->setDefaultCache(cache.get());
         else
             LOGE("Tile cache unavailable at %s", e.cacheDir.c_str());
+
+        // Label font: osgEarth looks for arial.ttf (or OSGEARTH_DEFAULT_FONT, read too early on Android);
+        // use a system font instead.
+        for (const char* path : { "/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/Roboto-Regular.ttf",
+                                  "/system/fonts/DroidSans.ttf" })
+        {
+            osg::ref_ptr<osgText::Font> font = osgText::readRefFontFile(path);
+            if (font.valid())
+            {
+                osgEarth::Registry::instance()->setDefaultFont(font.get());
+                LOGI("Label font %s", path);
+                break;
+            }
+        }
 
         e.viewer = new osgViewer::Viewer();
         e.viewer->setThreadingModel(osgViewer::ViewerBase::SingleThreaded);

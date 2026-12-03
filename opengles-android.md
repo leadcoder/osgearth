@@ -253,6 +253,12 @@ Cheapest to most realistic:
   - Known upstream issue (not GLES): `annotation.earth` crashes on *desktop* GL in `VertexArrayState::setArray`,
     reproduced on untouched master with unpatched OSG; GLES is not affected.
   - Missing sample data (not GLES): `cow.osg`, `red_flag.osg`, `moon_1024x512.jpg`.
+- **Features and labels in the Android app (2026-12-03, Galaxy Tab S10):** default map
+  `src/applications/osgearth_android/maps/features.earth` = ReadyMap imagery/elevation + country boundaries
+  (`world.shp`, horizon-clipped) + rank/zoom-dependent city labels (`cities.gpkg`). The app links the QuickJS
+  script engine (style expressions such as `feature.properties.name` and `select:` need it) and OSG's freetype
+  plugin, and sets a system font (`/system/fonts/RobotoStatic-Regular.ttf`, fallbacks) with
+  `Registry::setDefaultFont`.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 
