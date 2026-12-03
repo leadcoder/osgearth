@@ -30,6 +30,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <osg/GL>
 //#include <glad.h>
 #endif
+
+// osgEarth: WebGL2 is a subset of OpenGL ES 3, so the WebGL code paths also serve a GLES build of OSG.
+// (On GLES SimpleSkyNode falls back to the O'Neil model, so this code only needs to compile there.)
+#if defined(__EMSCRIPTEN__) || defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+#define EB_GLES 1
+#endif
 #include <vector>
 #include <string>
 #include <iostream>
@@ -84,7 +90,7 @@ err = glGetError();																				  \
 #define GL_CHECK_ERROR(x)	x
 #endif
 
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
 #define GL_WRITE_ONLY 0
 #endif
 
@@ -135,7 +141,7 @@ namespace dw
 		uint32_t m_array_size;
     };
  
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     class Texture1D : public Texture
     {
 	public:
@@ -305,7 +311,7 @@ namespace dw
 		GLenum m_type;
 		GLuint m_gl_buffer;
 		size_t m_size;
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
 		void* m_staging;
 		size_t m_mapped_size;
 		size_t m_mapped_offset;
@@ -333,7 +339,7 @@ namespace dw
 		~UniformBuffer();
 	};
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
 	class ShaderStorageBuffer : public Buffer
 	{
 	public:
