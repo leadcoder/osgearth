@@ -212,6 +212,7 @@ Cheapest to most realistic:
 - **Online map (2026-12-03):** the app loads `maps/readymap.earth` (ReadyMap imagery + elevation over HTTPS, egm96
   vdatum) and caches tiles; `maps/simple.earth` stays bundled as an offline map. Verified on the emulator: globe
   loads with TLS verification on; a relaunch with the network off renders from the cache.
+  Also verified on the Galaxy Tab S10 (2026-12-03): online imagery and elevation, zoom and relief look good.
   - osg port: `OSG_CPP_EXCEPTIONS_AVAILABLE=ON` for GLES3. OSG defaults it OFF for GLES, which silently dropped
     the png/tiff/exr plugins: readymap elevation tiles (TIFF) were never decoded, so terrain was flat on GLES.
   - TLS: osgEarth's HTTPClient disables peer verification; the app re-enables it through a
