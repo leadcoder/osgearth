@@ -15,12 +15,17 @@
 // surface on the same context, so GL objects and the loaded map survive. Size changes are picked up every
 // frame. Destroying the activity ends the process (see android_main).
 //
+// Layout: the globe is rendered between the system bars (status bar, navigation bar / taskbar), whose insets
+// are read through JNI; the bars stay visible on black.
+//
 // Input: Android motion events become OSG multi-touch events, which EarthManipulator maps to pan (one
 // finger), zoom (pinch), rotate (twist / two-finger drag) and zoom-in (double tap).
+// Touch sensitivity is normalized to the viewport size, so a swipe moves the map like a mouse drag.
 
 #include <android_native_app_glue.h>
 #include <android/asset_manager.h>
 #include <android/log.h>
+#include <jni.h>
 #include <EGL/egl.h>
 #include <GLES3/gl32.h>
 
@@ -183,6 +188,17 @@ namespace
         osg::ref_ptr<osgViewer::Viewer> viewer;
         osg::observer_ptr<osgViewer::GraphicsWindow> window;
 
+        JNIEnv* jni = nullptr;     // android_main's thread, attached to the Java VM
+
+        // System bar insets (status bar, navigation bar / Samsung taskbar) in pixels; the globe is rendered
+        // between them and the bars stay visible on a black background.
+        int insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0;
+        bool insetsDirty = true;   // re-query on the next applyLayout()
+        unsigned framesSinceInsets = 0;
+
+        // Content viewport (GL coordinates, origin bottom-left) currently applied to the camera and event queue.
+        int vpX = -1, vpY = -1, vpW = -1, vpH = -1;
+
         bool resumed = false;      // between APP_CMD_RESUME and APP_CMD_PAUSE
 
         // double-tap detection for touch release events
@@ -310,20 +326,129 @@ namespace
         return true;
     }
 
-    //! Tells the viewer about a new surface size (rotation, multi-window, resized window).
-    void updateViewportSize(Engine& e)
+    //! Reads the system bar insets (pixels) of the activity window through JNI:
+    //! Activity.getWindow().getDecorView().getRootWindowInsets().getSystemWindowInset*(). Must run on the
+    //! thread `e.jni` belongs to. Leaves the insets unchanged (and returns false) if anything is unavailable.
+    bool querySystemBarInsets(Engine& e)
+    {
+        JNIEnv* env = e.jni;
+        if (!env)
+            return false;
+
+        auto failed = [env]() {
+            if (env->ExceptionCheck()) { env->ExceptionClear(); return true; }
+            return false;
+        };
+
+        bool ok = false;
+        jobject activity = e.app->activity->clazz;
+        jclass activityClass = env->GetObjectClass(activity);
+        jmethodID getWindow = env->GetMethodID(activityClass, "getWindow", "()Landroid/view/Window;");
+        jobject window = (!failed() && getWindow) ? env->CallObjectMethod(activity, getWindow) : nullptr;
+        if (!failed() && window)
+        {
+            jclass windowClass = env->GetObjectClass(window);
+            jmethodID getDecorView = env->GetMethodID(windowClass, "getDecorView", "()Landroid/view/View;");
+            jobject decor = (!failed() && getDecorView) ? env->CallObjectMethod(window, getDecorView) : nullptr;
+            if (!failed() && decor)
+            {
+                jclass viewClass = env->FindClass("android/view/View");
+                jmethodID getInsets = viewClass ?
+                    env->GetMethodID(viewClass, "getRootWindowInsets", "()Landroid/view/WindowInsets;") : nullptr;
+                jobject insets = (!failed() && getInsets) ? env->CallObjectMethod(decor, getInsets) : nullptr;
+                if (!failed() && insets)
+                {
+                    jclass insetsClass = env->FindClass("android/view/WindowInsets");
+                    jmethodID l = env->GetMethodID(insetsClass, "getSystemWindowInsetLeft", "()I");
+                    jmethodID t = env->GetMethodID(insetsClass, "getSystemWindowInsetTop", "()I");
+                    jmethodID r = env->GetMethodID(insetsClass, "getSystemWindowInsetRight", "()I");
+                    jmethodID b = env->GetMethodID(insetsClass, "getSystemWindowInsetBottom", "()I");
+                    if (!failed() && l && t && r && b)
+                    {
+                        int il = env->CallIntMethod(insets, l), it = env->CallIntMethod(insets, t);
+                        int ir = env->CallIntMethod(insets, r), ib = env->CallIntMethod(insets, b);
+                        if (!failed())
+                        {
+                            e.insetLeft = il; e.insetTop = it; e.insetRight = ir; e.insetBottom = ib;
+                            ok = true;
+                        }
+                    }
+                    env->DeleteLocalRef(insetsClass);
+                    env->DeleteLocalRef(insets);
+                }
+                if (viewClass) env->DeleteLocalRef(viewClass);
+                env->DeleteLocalRef(decor);
+            }
+            env->DeleteLocalRef(windowClass);
+            env->DeleteLocalRef(window);
+        }
+        env->DeleteLocalRef(activityClass);
+        return ok;
+    }
+
+    //! Keeps the viewer's layout in sync with the surface size and the system bar insets: the camera viewport
+    //! and projection aspect cover only the area between the bars, the event queue's window rectangle matches
+    //! it (touch points are in Y-up surface coordinates, see onInputEvent), and the touch sensitivity is set
+    //! so a swipe across the viewport moves the map like a mouse drag across the window, whatever the screen
+    //! size or density. Cheap when nothing changed; call before every frame.
+    void applyLayout(Engine& e)
     {
         EGLint w = 0, h = 0;
         eglQuerySurface(e.display, e.surface, EGL_WIDTH, &w);
         eglQuerySurface(e.display, e.surface, EGL_HEIGHT, &h);
-        if ((w == e.width && h == e.height) || w <= 0 || h <= 0)
+        if (w <= 0 || h <= 0 || !e.window.valid())
             return;
-        e.width = w;
-        e.height = h;
-        if (e.window.valid())
+        if (w != e.width || h != e.height)
+        {
+            e.width = w;
+            e.height = h;
             e.window->resized(0, 0, w, h);
-        e.viewer->getEventQueue()->windowResize(0, 0, w, h);
-        LOGI("Surface resized to %dx%d", w, h);
+            e.insetsDirty = true;
+            LOGI("Surface resized to %dx%d", w, h);
+        }
+
+        // Insets change with rotation and when the taskbar is shown or stashed; re-query on lifecycle
+        // signals and about once a second as a fallback.
+        if (e.insetsDirty || ++e.framesSinceInsets >= 60)
+        {
+            querySystemBarInsets(e);
+            e.insetsDirty = false;
+            e.framesSinceInsets = 0;
+        }
+
+        const int x = e.insetLeft;
+        const int y = e.insetBottom;
+        const int vw = std::max(1, w - e.insetLeft - e.insetRight);
+        const int vh = std::max(1, h - e.insetTop - e.insetBottom);
+        if (x == e.vpX && y == e.vpY && vw == e.vpW && vh == e.vpH)
+            return;
+        e.vpX = x; e.vpY = y; e.vpW = vw; e.vpH = vh;
+
+        osg::Camera* camera = e.viewer->getCamera();
+        camera->setViewport(x, y, vw, vh);
+        double fovy = 30.0, aspect = 1.0, zNear = 1.0, zFar = 1e7;
+        if (camera->getProjectionMatrixAsPerspective(fovy, aspect, zNear, zFar))
+            camera->setProjectionMatrixAsPerspective(fovy, (double)vw / (double)vh, zNear, zFar);
+        e.viewer->getEventQueue()->windowResize(x, y, vw, vh);
+
+        if (auto* manip = dynamic_cast<osgEarth::Util::EarthManipulator*>(e.viewer->getCameraManipulator()))
+            manip->getSettings()->setTouchSensitivity(2.0 / (double)std::max(vw, vh));
+
+        LOGI("Viewport %d,%d %dx%d (insets l=%d t=%d r=%d b=%d)", x, y, vw, vh,
+            e.insetLeft, e.insetTop, e.insetRight, e.insetBottom);
+    }
+
+    //! Clears the whole surface (system bar areas included) to black, then restores the content viewport;
+    //! OSG only clears inside the camera viewport and skips re-issuing a viewport it believes is applied.
+    void clearOutsideViewport(const Engine& e)
+    {
+        if (e.vpW == e.width && e.vpH == e.height)
+            return;
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, e.width, e.height);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glViewport(e.vpX, e.vpY, e.vpW, e.vpH);
     }
 
     //! Releases the viewer's GL objects (with the context current) and destroys all EGL objects.
@@ -372,9 +497,10 @@ namespace
             }
             else
             {
-                // Same context, new window: keep everything, just adopt the (possibly new) size.
+                // Same context, new window: keep everything, just adopt the (possibly new) layout.
                 e.window->resized(0, 0, e.width, e.height);
-                e.viewer->getEventQueue()->windowResize(0, 0, e.width, e.height);
+                e.vpW = -1;
+                e.insetsDirty = true;
                 LOGI("Resumed rendering on a new surface");
             }
             break;
@@ -386,6 +512,13 @@ namespace
 
         case APP_CMD_RESUME:
             e.resumed = true;
+            e.insetsDirty = true;
+            break;
+
+        case APP_CMD_CONFIG_CHANGED:
+        case APP_CMD_CONTENT_RECT_CHANGED:
+        case APP_CMD_WINDOW_RESIZED:
+            e.insetsDirty = true;
             break;
 
         case APP_CMD_PAUSE:
@@ -478,6 +611,7 @@ void android_main(android_app* app)
     app->userData = &engine;
     app->onAppCmd = onAppCmd;
     app->onInputEvent = onInputEvent;
+    app->activity->vm->AttachCurrentThread(&engine.jni, nullptr); // for querySystemBarInsets
 
     // Extract bundled data and point GDAL/PROJ at it before osgEarth (and GDAL) initialize.
     AAssetManager* mgr = app->activity->assetManager;
@@ -530,7 +664,8 @@ void android_main(android_app* app)
 
         if (engine.canRender())
         {
-            updateViewportSize(engine);
+            applyLayout(engine);
+            clearOutsideViewport(engine);
             engine.viewer->frame();
             if (!eglSwapBuffers(engine.display, engine.surface))
             {

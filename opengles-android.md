@@ -213,6 +213,10 @@ Cheapest to most realistic:
   vdatum) and caches tiles; `maps/simple.earth` stays bundled as an offline map. Verified on the emulator: globe
   loads with TLS verification on; a relaunch with the network off renders from the cache.
   Also verified on the Galaxy Tab S10 (2026-12-03): online imagery and elevation, zoom and relief look good.
+- **Layout and touch sensitivity (2026-12-03):** the globe renders between the system bars (insets via JNI:
+  `getRootWindowInsets().getSystemWindowInset*()`; tablet: status bar 64 px, taskbar 102 px), which stay visible
+  on black. Touch sensitivity = 2 / viewport size, so a swipe across the screen moves the map like a mouse drag
+  across the window (EarthManipulator's default 0.005 per raw pixel was ~6x too fast at 2560 px).
   - osg port: `OSG_CPP_EXCEPTIONS_AVAILABLE=ON` for GLES3. OSG defaults it OFF for GLES, which silently dropped
     the png/tiff/exr plugins: readymap elevation tiles (TIFF) were never decoded, so terrain was flat on GLES.
   - TLS: osgEarth's HTTPClient disables peer verification; the app re-enables it through a
