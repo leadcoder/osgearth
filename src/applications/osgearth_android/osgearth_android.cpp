@@ -20,7 +20,8 @@
 //
 // Input: Android motion events become OSG multi-touch events, which EarthManipulator maps to pan (one
 // finger), zoom (pinch), rotate (twist / two-finger drag) and zoom-in (double tap).
-// Touch sensitivity is normalized to the viewport size, so a swipe moves the map like a mouse drag.
+// Touch sensitivity is normalized to the viewport size, so a swipe moves the map like a mouse drag;
+// per-gesture factors are the TOUCH_*_SCALE constants.
 
 #include <android_native_app_glue.h>
 #include <android/asset_manager.h>
@@ -30,6 +31,8 @@
 #include <GLES3/gl32.h>
 
 #include <osgViewer/Viewer>
+#include <osg/Math>
+#include <osg/Vec2f>
 #include <osgDB/Registry>
 #include <osgEarth/MapNode>
 #include <osgEarth/ExampleResources>
@@ -66,6 +69,17 @@ USE_COMPRESSOR_WRAPPER(ZLibCompressor) // osgb compression used by the tile cach
 // The earth file to load, relative to the extracted asset root. readymap.earth streams imagery and
 // elevation from readymap.org; maps/simple.earth is a bundled offline alternative.
 #define EARTH_FILE "maps/readymap.earth"
+
+// Touch gesture speeds, relative to a mouse drag of the same fraction of the viewport (see applyLayout).
+// Twist (two-finger rotate) works on the finger angle and is not scaled.
+const double TOUCH_PAN_SCALE = 1.0;    // one-finger pan
+const double TOUCH_PINCH_SCALE = 1.0;  // pinch zoom
+const double TOUCH_TILT_SCALE = 2.5;   // two-finger vertical drag (tilt); averages both fingers, needs more
+
+// Two-finger gesture locking (see TwoFingerGesture): movement before the gesture is decided, as a fraction of
+// the shorter viewport side, and the twist angle needed before a pinch also rotates the view.
+const float TOUCH_GESTURE_SLOP = 0.02f;
+const float TOUCH_TWIST_UNLOCK_DEGREES = 10.0f;
 
 namespace
 {
@@ -170,6 +184,66 @@ namespace
         return ok;
     }
 
+    //! Locks a two-finger touch sequence to one gesture. EarthManipulator re-classifies every event pair with
+    //! a 1-pixel threshold (drag vs pinch/twist) and maps two-finger drags to heading *and* tilt, so finger
+    //! jitter on high-resolution screens makes a tilt also zoom and rotate. Here the gesture is decided once,
+    //! after the fingers moved TOUCH_GESTURE_SLOP, and the reported points are conditioned for that mode:
+    //! DRAG keeps the second finger at a fixed offset (a clean two-finger drag, used for tilt), PINCH keeps the
+    //! finger angle fixed until a deliberate twist of TOUCH_TWIST_UNLOCK_DEGREES, then rotates continuously.
+    struct TwoFingerGesture
+    {
+        enum Mode { NONE, UNDECIDED, DRAG, PINCH } mode = NONE;
+        unsigned idA = 0, idB = 0;   // pointer ids, in the order first seen
+        osg::Vec2f startA, startB;   // positions when the second finger went down (Y-up surface coordinates);
+                                     // reported unchanged until the gesture is decided
+        osg::Vec2f decA, decB;       // actual positions when the gesture was decided
+        bool twistUnlocked = false;
+        float twistOffset = 0.0f;    // radians of twist consumed by the unlock threshold
+
+        //! Adjusts the reported positions `a`, `b` of pointers idA, idB for the locked mode; `slop` is in pixels.
+        //! Reported positions continue smoothly from the start positions, so deciding causes no jump.
+        void condition(osg::Vec2f& a, osg::Vec2f& b, float slop)
+        {
+            if (mode == UNDECIDED)
+            {
+                const osg::Vec2f translation = ((a - startA) + (b - startB)) * 0.5f;
+                const osg::Vec2f separationChange = (b - a) - (startB - startA);
+                if (translation.length() < slop && separationChange.length() < slop)
+                {
+                    a = startA; // not decided yet: report no movement
+                    b = startB;
+                    return;
+                }
+                mode = translation.length() >= separationChange.length() ? DRAG : PINCH;
+                decA = a;
+                decB = b;
+            }
+
+            const osg::Vec2f reportedA = startA + (a - decA);
+            if (mode == DRAG)
+            {
+                b = reportedA + (startB - startA);
+            }
+            else // PINCH
+            {
+                const osg::Vec2f startSep = startB - startA, decSep = decB - decA, sep = b - a;
+                // Separation changes by the same pixel amounts as the real fingers (zoom speed unchanged).
+                const float length = std::max(1.0f, startSep.length() + (sep.length() - decSep.length()));
+                float twist = std::atan2(sep.y(), sep.x()) - std::atan2(decSep.y(), decSep.x());
+                twist = std::atan2(std::sin(twist), std::cos(twist)); // wrap to [-pi, pi]
+                if (!twistUnlocked && std::fabs(twist) >= osg::DegreesToRadians(TOUCH_TWIST_UNLOCK_DEGREES))
+                {
+                    twistUnlocked = true;
+                    twistOffset = twist; // rotation starts from here, without a jump
+                }
+                const float direction = std::atan2(startSep.y(), startSep.x()) +
+                    (twistUnlocked ? twist - twistOffset : 0.0f);
+                b = reportedA + osg::Vec2f(std::cos(direction), std::sin(direction)) * length;
+            }
+            a = reportedA;
+        }
+    };
+
     //! EGL objects, the viewer and lifecycle state. Owned by android_main; everything runs on the native
     //! activity's thread. The display, config, context and viewer persist across window loss; the surface
     //! exists only while the activity has a window.
@@ -200,6 +274,8 @@ namespace
         int vpX = -1, vpY = -1, vpW = -1, vpH = -1;
 
         bool resumed = false;      // between APP_CMD_RESUME and APP_CMD_PAUSE
+
+        TwoFingerGesture gesture;
 
         // double-tap detection for touch release events
         std::chrono::steady_clock::time_point lastTapTime;
@@ -303,7 +379,25 @@ namespace
         // gestures use raw point deltas and expect Y up, and picking (double-tap goto) must agree with that.
         e.viewer->getEventQueue()->getCurrentEventState()->setMouseYOrientation(
             osgGA::GUIEventAdapter::Y_INCREASING_UPWARDS);
-        e.viewer->setCameraManipulator(new osgEarth::Util::EarthManipulator());
+        {
+            // Same touch bindings as EarthManipulator's defaults, with per-gesture speed factors.
+            using EM = osgEarth::Util::EarthManipulator;
+            osg::ref_ptr<EM> manip = new EM();
+            auto scaled = [](double factor) {
+                EM::ActionOptions options;
+                options.add(EM::OPTION_SCALE_X, factor);
+                options.add(EM::OPTION_SCALE_Y, factor);
+                return options;
+            };
+            manip->getSettings()->bindTouchDrag(EM::ACTION_PAN, scaled(TOUCH_PAN_SCALE));
+            manip->getSettings()->bindPinch(EM::ACTION_ZOOM, scaled(TOUCH_PINCH_SCALE));
+            // Two-finger drag tilts only; heading comes from the twist gesture.
+            EM::ActionOptions tilt;
+            tilt.add(EM::OPTION_SCALE_X, 0.0);
+            tilt.add(EM::OPTION_SCALE_Y, TOUCH_TILT_SCALE);
+            manip->getSettings()->bindMultiDrag(EM::ACTION_ROTATE, tilt);
+            e.viewer->setCameraManipulator(manip.get());
+        }
 
         std::string earthFile = e.dataRoot + "/" + EARTH_FILE;
         std::vector<std::string> argStrings = { "osgearth_android", earthFile };
@@ -431,8 +525,10 @@ namespace
             camera->setProjectionMatrixAsPerspective(fovy, (double)vw / (double)vh, zNear, zFar);
         e.viewer->getEventQueue()->windowResize(x, y, vw, vh);
 
+        // Raw touch deltas are pixels; normalize them by the shorter viewport side, as a mouse's vertical
+        // movement is, so the same fraction of the screen moves the map the same amount on any device.
         if (auto* manip = dynamic_cast<osgEarth::Util::EarthManipulator*>(e.viewer->getCameraManipulator()))
-            manip->getSettings()->setTouchSensitivity(2.0 / (double)std::max(vw, vh));
+            manip->getSettings()->setTouchSensitivity(2.0 / (double)std::min(vw, vh));
 
         LOGI("Viewport %d,%d %dx%d (insets l=%d t=%d r=%d b=%d)", x, y, vw, vh,
             e.insetLeft, e.insetTop, e.insetRight, e.insetBottom);
@@ -578,14 +674,42 @@ namespace
             e.lastTapY = y;
         }
 
-        osgGA::EventQueue* queue = e.viewer->getEventQueue();
-        GEA* ea = nullptr;
+        // Collect the pointers; Android Y grows downwards, flip to the Y-up convention set up in initViewer.
         const size_t count = AMotionEvent_getPointerCount(event);
+        std::vector<unsigned> ids(count);
+        std::vector<osg::Vec2f> points(count);
         for (size_t i = 0; i < count; ++i)
         {
-            const unsigned id = (unsigned)AMotionEvent_getPointerId(event, i);
-            // Android Y grows downwards; flip to the Y-up convention set up in initViewer.
-            const float x = AMotionEvent_getX(event, i), y = (float)e.height - AMotionEvent_getY(event, i);
+            ids[i] = (unsigned)AMotionEvent_getPointerId(event, i);
+            points[i].set(AMotionEvent_getX(event, i), (float)e.height - AMotionEvent_getY(event, i));
+        }
+
+        // Two-finger gesture locking: start when the second finger goes down, condition moves, stop otherwise.
+        TwoFingerGesture& g = e.gesture;
+        if (actionMasked == AMOTION_EVENT_ACTION_POINTER_DOWN && count == 2)
+        {
+            g = TwoFingerGesture();
+            g.mode = TwoFingerGesture::UNDECIDED;
+            g.idA = ids[0]; g.idB = ids[1];
+            g.startA = points[0]; g.startB = points[1];
+        }
+        else if (actionMasked == AMOTION_EVENT_ACTION_MOVE && count == 2 && g.mode != TwoFingerGesture::NONE)
+        {
+            const size_t ia = ids[0] == g.idA ? 0 : 1, ib = 1 - ia;
+            if (ids[ia] == g.idA && ids[ib] == g.idB)
+                g.condition(points[ia], points[ib], TOUCH_GESTURE_SLOP * (float)std::min(e.vpW, e.vpH));
+        }
+        else if (actionMasked != AMOTION_EVENT_ACTION_MOVE)
+        {
+            g.mode = TwoFingerGesture::NONE; // a finger lifted or a third went down; report actual positions
+        }
+
+        osgGA::EventQueue* queue = e.viewer->getEventQueue();
+        GEA* ea = nullptr;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const unsigned id = ids[i];
+            const float x = points[i].x(), y = points[i].y();
             const GEA::TouchPhase phase = (i == actionIndex) ? actionPhase : otherPhase;
             if (ea)
                 ea->addTouchPoint(id, phase, x, y, tapCount);

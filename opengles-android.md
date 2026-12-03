@@ -217,6 +217,12 @@ Cheapest to most realistic:
   `getRootWindowInsets().getSystemWindowInset*()`; tablet: status bar 64 px, taskbar 102 px), which stay visible
   on black. Touch sensitivity = 2 / viewport size, so a swipe across the screen moves the map like a mouse drag
   across the window (EarthManipulator's default 0.005 per raw pixel was ~6x too fast at 2560 px).
+- **Touch tuning (2026-12-03, tested on the tablet):** sensitivity normalized by the shorter viewport side; per-gesture
+  factors `TOUCH_PAN_SCALE` / `TOUCH_PINCH_SCALE` / `TOUCH_TILT_SCALE` (1.0 / 1.0 / 2.5). Two-finger gestures are
+  locked by the app (`TwoFingerGesture`): EarthManipulator re-classifies drag vs pinch/twist per event pair with a
+  1-pixel threshold and maps two-finger drag to heading and tilt, so tilting was shaky (also zoomed/rotated).
+  Now the gesture is decided once after `TOUCH_GESTURE_SLOP` (2% of the viewport): DRAG tilts only, PINCH zooms
+  and rotates only after a deliberate `TOUCH_TWIST_UNLOCK_DEGREES` (10 deg) twist, continuing without a jump.
   - osg port: `OSG_CPP_EXCEPTIONS_AVAILABLE=ON` for GLES3. OSG defaults it OFF for GLES, which silently dropped
     the png/tiff/exr plugins: readymap elevation tiles (TIFF) were never decoded, so terrain was flat on GLES.
   - TLS: osgEarth's HTTPClient disables peer verification; the app re-enables it through a
