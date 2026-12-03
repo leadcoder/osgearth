@@ -235,6 +235,24 @@ Cheapest to most realistic:
     (`USE_COMPRESSOR_WRAPPER`), stbdxt, vdatum_egm96.
   - `TextureBuffer.cpp`: osgEarth's wrapper reused OSG's wrapper symbol name (`wrapper_serializer_TextureBuffer`),
     a duplicate-symbol link error in any static build that links OSG's serializers.
+- **More osgEarth features on GLES (2026-12-03), verified on the desktop GLES test bed against desktop GL:**
+  features (lines, polygons, extrusion, draping, rasterized), labels/text, annotations, feature models and the
+  `sky_simple` sky render without GL or shader errors; feature frames are pixel-identical to desktop.
+  - `ShaderUtils.cpp`: under GLES the shader preprocessor strips uniform initializers (`uniform T x = v;`), which
+    GLSL ES forbids (LineDrawable, PointDrawable, ...). Values come from the state; `GLUtils::setGlobalDefaults`
+    now also sets `oe_dpr = 1` for nodes outside the MapNode (sky stars had point size 0 without it).
+  - `HorizonClipPlane`: GLSL ES has `gl_ClipDistance` only via an optional extension; on GLES the vertex stage
+    passes the plane distance and a fragment function discards below it where `OE_CLIPPLANE_ENABLED_DEFINE` is
+    set (RenderSymbol, FeatureModelSource and UTMGraticule set it instead of `GL_CLIP_DISTANCE0`).
+  - `ClampingTechnique`: GLES depth RTT texture `GL_DEPTH_COMPONENT24` / `GL_UNSIGNED_INT` (an unsized
+    `GL_DEPTH_COMPONENT` left the FBO incomplete; OSG fell back to framebuffer copies with GL errors).
+  - `PointDrawable`: no `GL_PROGRAM_POINT_SIZE` enable on GLES.
+  - `sky_simple` builds on GLES again: the Bruneton precompute code reuses its WebGL2 code paths (`EB_GLES`) and
+    is never run there (needs GLSL 4.3, SimpleSkyNode falls back to O'Neil); O'Neil shaders made strictly typed.
+  - osg overlay patch: `osg::PolygonOffset` and point-sprite mode support also exclude GLES3 (invalid enums).
+  - Known upstream issue (not GLES): `annotation.earth` crashes on *desktop* GL in `VertexArrayState::setArray`,
+    reproduced on untouched master with unpatched OSG; GLES is not affected.
+  - Missing sample data (not GLES): `cow.osg`, `red_flag.osg`, `moon_1024x512.jpg`.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 
