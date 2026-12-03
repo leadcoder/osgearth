@@ -209,6 +209,21 @@ Cheapest to most realistic:
   `_OPENTHREADS_ATOMIC_USE_GCC_BUILTINS=1` for Android (port-version 34).
   - Every Android build step, including Ninja re-running CMake, needs `ANDROID_NDK_HOME` in the environment
     (vcpkg's compiler detection); otherwise it fails with "unable to detect the active compiler's information".
+- **Online map (2026-12-03):** the app loads `maps/readymap.earth` (ReadyMap imagery + elevation over HTTPS, egm96
+  vdatum) and caches tiles; `maps/simple.earth` stays bundled as an offline map. Verified on the emulator: globe
+  loads with TLS verification on; a relaunch with the network off renders from the cache.
+  - osg port: `OSG_CPP_EXCEPTIONS_AVAILABLE=ON` for GLES3. OSG defaults it OFF for GLES, which silently dropped
+    the png/tiff/exr plugins: readymap elevation tiles (TIFF) were never decoded, so terrain was flat on GLES.
+  - TLS: osgEarth's HTTPClient disables peer verification; the app re-enables it through a
+    `HTTPClient::ConfigHandler`. Android names `cacerts` files with OpenSSL's *old* subject hash, so OpenSSL 3
+    cannot use the directory as CApath; the app concatenates them into `files/cacerts.pem` (CAINFO) at startup.
+  - Cache: `filesystem` driver installed with `Registry::setDefaultCache` in `cache/osgearth`. Environment
+    variables do not work for this on Android: osgEarth reads some (e.g. `OSGEARTH_NOTIFY_LEVEL`) during static
+    initialization, which runs at library load before `android_main`.
+  - Static plugins the app now links: tiff, png, jpeg, osg2 + osg serializers (cache `.osgb`), ZLib compressor
+    (`USE_COMPRESSOR_WRAPPER`), stbdxt, vdatum_egm96.
+  - `TextureBuffer.cpp`: osgEarth's wrapper reused OSG's wrapper symbol name (`wrapper_serializer_TextureBuffer`),
+    a duplicate-symbol link error in any static build that links OSG's serializers.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 

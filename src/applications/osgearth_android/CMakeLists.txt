@@ -10,6 +10,9 @@ set(OSGEARTH_ANDROID_KEYSTORE "$ENV{HOME}/.android/debug.keystore" CACHE FILEPAT
 
 set(NATIVE_APP_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
 
+# vcpkg exports the static OSG plugins as unofficial::osg::osgdb_* targets.
+find_package(unofficial-osg CONFIG REQUIRED COMPONENTS plugins)
+
 add_library(osgearth_android SHARED
     osgearth_android.cpp
     ${NATIVE_APP_GLUE_DIR}/android_native_app_glue.c)
@@ -24,6 +27,13 @@ target_link_libraries(osgearth_android PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_engine_rex>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_sky_gl>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_cache_filesystem>"
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_vdatum_egm96>"
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_stbdxt>"
+    unofficial::osg::osgdb_tiff
+    unofficial::osg::osgdb_png
+    unofficial::osg::osgdb_jpeg
+    unofficial::osg::osgdb_osg
+    unofficial::osg::osgdb_serializers_osg
     ${OPENSCENEGRAPH_LIBRARIES}
     OpenGL::GL
     android
@@ -37,6 +47,8 @@ set(APK_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/osgearth-${ANDROID_ABI}.apk")
 set(VCPKG_SHARE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
 set(APK_ASSETS
     "maps=${PROJECT_SOURCE_DIR}/tests/simple.earth"
+    "maps=${PROJECT_SOURCE_DIR}/tests/readymap.earth"
+    "maps=${PROJECT_SOURCE_DIR}/tests/viewpoints.xml"
     "data=${PROJECT_SOURCE_DIR}/data/world.tif"
     "proj=${VCPKG_SHARE}/proj"
     "gdal=${VCPKG_SHARE}/gdal")
