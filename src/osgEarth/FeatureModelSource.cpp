@@ -2,6 +2,7 @@
  * Copyright 2025 Pelican Mapping
  * MIT License
  */
+#include <osgEarth/HorizonClipPlane>
 #include <osgEarth/FeatureModelSource>
 #include <osgEarth/SpatialReference>
 #include <osgEarth/ShaderUtils>
@@ -204,13 +205,15 @@ FeatureNodeFactory::getOrCreateStyleGroup(const Style& style,
                 (render->backfaceCulling() == true ? osg::StateAttribute::ON : osg::StateAttribute::OFF) | osg::StateAttribute::OVERRIDE );
         }
 
-#if !(defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE))
         if ( render->clipPlane().isSet() )
         {
+#if !(defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE))
             GLenum mode = GL_CLIP_DISTANCE0 + (render->clipPlane().value());
             group->getOrCreateStateSet()->setMode(mode, 1);
-        }
+#else
+            group->getOrCreateStateSet()->setDefine(OE_CLIPPLANE_ENABLED_DEFINE);
 #endif
+        }
 
         if ( render->minAlpha().isSet() )
         {

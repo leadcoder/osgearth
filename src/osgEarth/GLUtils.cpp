@@ -246,6 +246,11 @@ GLUtils::setGlobalDefaults(osg::StateSet* stateSet)
     setLineWidth(stateSet, 1.0f, osg::StateAttribute::ON);
     setLineStipple(stateSet, 1, 0xffff, osg::StateAttribute::ON);
     setPointSize(stateSet, 1, osg::StateAttribute::ON);
+
+    // Device pixel ratio for point/line sizing. MapNode overrides it with the real value for its subgraph;
+    // this default covers nodes outside the MapNode (e.g. the sky). Under GLES, shader uniform initializers
+    // are removed (see ShaderPreProcessor), so the state must supply it.
+    stateSet->addUniform(new osg::Uniform("oe_dpr", 1.0f));
 }
 
 void

@@ -13,6 +13,11 @@
 #include <osg/CoordinateSystemNode>
 #include <osg/Plane>
 
+//! Shader define that turns horizon clipping on for a subgraph under OpenGL ES, where it is done in the fragment
+//! shader instead of with GL clip distances (GLSL ES has gl_ClipDistance only through an optional extension).
+//! Set it where desktop GL enables GL_CLIP_DISTANCE0 + n.
+#define OE_CLIPPLANE_ENABLED_DEFINE "OE_CLIPPLANE_ENABLED"
+
 namespace osgEarth
 {
     /**
@@ -26,6 +31,8 @@ namespace osgEarth
      * Then, anywhere under that node that you want to apply clipping:
      *
      *   node->getOrCreateStateSet()->setMode(GL_CLIP_DISTANCE0, 1);
+     *
+     * Under OpenGL ES, set the OE_CLIPPLANE_ENABLED_DEFINE shader define instead of the GL mode.
      */
     class OSGEARTH_EXPORT HorizonClipPlane : public osg::NodeCallback
     {

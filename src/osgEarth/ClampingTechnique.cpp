@@ -147,7 +147,15 @@ ClampingTechnique::setUpCamera(OverlayDecorator::TechRTTParams& params)
     // create the projected texture:
     local->_rttTexture = new osg::Texture2D();
     local->_rttTexture->setTextureSize( *_textureSize, *_textureSize );
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+    // GLES needs a depth format/type combination it can render to; an unsized GL_DEPTH_COMPONENT texture
+    // leaves the FBO incomplete and OSG falls back to framebuffer copies.
+    local->_rttTexture->setInternalFormat( GL_DEPTH_COMPONENT24 );
+    local->_rttTexture->setSourceFormat( GL_DEPTH_COMPONENT );
+    local->_rttTexture->setSourceType( GL_UNSIGNED_INT );
+#else
     local->_rttTexture->setInternalFormat( GL_DEPTH_COMPONENT );
+#endif
     local->_rttTexture->setFilter( osg::Texture::MIN_FILTER, osg::Texture::NEAREST );
     local->_rttTexture->setFilter( osg::Texture::MAG_FILTER, osg::Texture::LINEAR );
 

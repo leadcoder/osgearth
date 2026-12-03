@@ -625,7 +625,9 @@ PointDrawable::setupState()
                     vp->setName("osgEarth::PointDrawable");
                     Shaders shaders;
                     shaders.load(vp, shaders.PointDrawable);
-                    ss->setMode(GL_PROGRAM_POINT_SIZE, 1);
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
+                    ss->setMode(GL_PROGRAM_POINT_SIZE, 1); // GLES: always on, and not a valid enable
+#endif
                 }
                 return ss;
             });
