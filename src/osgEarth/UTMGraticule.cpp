@@ -2,6 +2,7 @@
  * Copyright 2025 Pelican Mapping
  * MIT License
  */
+#include <osgEarth/HorizonClipPlane>
 #include <osgEarth/UTMGraticule>
 
 #include <osgEarth/GeometryCompiler>
@@ -264,7 +265,11 @@ UTMGraticule::rebuild()
     osg::StateSet* set = this->getOrCreateStateSet();
     GLUtils::setLighting(set, 0);
     set->setMode( GL_BLEND, 1 );
+#if !(defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE))
     set->setMode( GL_CLIP_DISTANCE0, 1 );
+#else
+    set->setDefine(OE_CLIPPLANE_ENABLED_DEFINE);
+#endif
 
     // set up default options if the caller did not supply them
     if ( !options().gzdStyle().isSet() )

@@ -23,10 +23,31 @@ namespace
         // clipping plane
         uniform vec4 oe_ClipPlane_plane;
 
+        #ifdef GL_ES
+        // GLSL ES has no gl_ClipDistance without an extension: clip in the fragment shader instead.
+        out float oe_ClipPlane_distance;
+        #endif
+
         void oe_ClipPlane_vs(inout vec4 vertex_view)
         {
-        #ifndef GL_ES
+        #ifdef GL_ES
+            oe_ClipPlane_distance = dot(osg_ViewMatrixInverse * vertex_view, oe_ClipPlane_plane);
+        #else
             gl_ClipDistance[OE_CLIPPLANE_NUM] = dot(osg_ViewMatrixInverse * vertex_view, oe_ClipPlane_plane);
+        #endif
+        }
+    )";
+
+    // OpenGL ES only: discards fragments below the horizon plane where OE_CLIPPLANE_ENABLED_DEFINE is set.
+    constexpr const char* clip_shader_fs = R"(
+        #pragma import_defines(OE_CLIPPLANE_ENABLED)
+        in float oe_ClipPlane_distance;
+
+        void oe_ClipPlane_fs(inout vec4 color)
+        {
+        #ifdef OE_CLIPPLANE_ENABLED
+            if (oe_ClipPlane_distance < 0.0)
+                discard;
         #endif
         }
     )";
@@ -70,6 +91,9 @@ HorizonClipPlane::operator()(osg::Node* node, osg::NodeVisitor* nv)
         VirtualProgram* vp = VirtualProgram::getOrCreate(d.stateSet.get());
         vp->setName("HorizonClipPlane");
         vp->setFunction("oe_ClipPlane_vs", clip_shader, VirtualProgram::LOCATION_VERTEX_VIEW, FLT_MAX);
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+        vp->setFunction("oe_ClipPlane_fs", clip_shader_fs, VirtualProgram::LOCATION_FRAGMENT_COLORING, -FLT_MAX);
+#endif
     }
 
     // push this horizon on to the nodevisitor so modules can access it

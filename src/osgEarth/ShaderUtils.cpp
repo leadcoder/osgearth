@@ -216,8 +216,40 @@ namespace
         chunker.replace(chunks, "gl_ProjectionMatrix", "osg_ProjectionMatrix");
         chunker.replace(chunks, "gl_ModelViewProjectionMatrix", "osg_ModelViewProjectionMatrix");
         chunker.replace(chunks, "gl_NormalMatrix", "osg_NormalMatrix");
-    
+
 #endif // !defined(OSG_GL_FIXED_FUNCTION_AVAILABLE)
+    }
+
+    //! GLSL ES does not allow initializers on uniform declarations ("uniform float x = 1.0;"). Rewrites them
+    //! to plain declarations; the values then come from the state (e.g. GLUtils::setGlobalDefaults for line
+    //! width, stipple and point size, MapNode for oe_dpr) or are 0, which is also what an unset uniform reads.
+    //! An '=' inside parentheses (e.g. a layout qualifier) is not an initializer and is left alone.
+    void removeUniformInitializers(GLSLChunker& chunker, GLSLChunker::Chunks& chunks)
+    {
+        for (auto& chunk : chunks)
+        {
+            if (chunk.type != GLSLChunker::Chunk::TYPE_STATEMENT || chunk.tokens.empty() ||
+                chunk.tokens[0] != "uniform")
+            {
+                continue;
+            }
+
+            int depth = 0;
+            std::string::size_type eq = std::string::npos;
+            for (std::string::size_type i = 0; i < chunk.text.size() && eq == std::string::npos; ++i)
+            {
+                const char c = chunk.text[i];
+                if (c == '(') ++depth;
+                else if (c == ')') --depth;
+                else if (c == '=' && depth == 0) eq = i;
+            }
+            if (eq == std::string::npos)
+                continue;
+
+            std::string declaration = chunk.text.substr(0, eq);
+            declaration.erase(declaration.find_last_not_of(" \t\r\n") + 1);
+            chunk = chunker.chunkLine(declaration + ";");
+        }
     }
 }
 
@@ -298,6 +330,11 @@ ShaderPreProcessor::runPost(osg::Shader* shader)
         // Replace varyings with directives that the ShaderFactory can interpret
         // when creating interface blocks.
         replaceVaryings( shader->getType(), chunks );
+
+#if defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE)
+        removeUniformInitializers(chunker, chunks);
+#endif
+
         chunker.write( chunks, source );
         shader->setShaderSource( source );
 

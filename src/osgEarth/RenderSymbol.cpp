@@ -2,6 +2,7 @@
  * Copyright 2025 Pelican Mapping
  * MIT License
  */
+#include <osgEarth/HorizonClipPlane>
 #include <osgEarth/RenderSymbol>
 #include <osgEarth/Style>
 #include <osgEarth/GLUtils>
@@ -223,13 +224,15 @@ RenderSymbol::applyTo(osg::Node* node) const
             (backfaceCulling() == true ? osg::StateAttribute::ON : osg::StateAttribute::OFF) | osg::StateAttribute::OVERRIDE);
     }
 
-#if !( defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE) )
     if (clipPlane().isSet())
     {
+#if !( defined(OSG_GLES2_AVAILABLE) || defined(OSG_GLES3_AVAILABLE) )
         GLenum mode = GL_CLIP_DISTANCE0 + clipPlane().value();
         node->getOrCreateStateSet()->setMode(mode, 1);
-    }
+#else
+        node->getOrCreateStateSet()->setDefine(OE_CLIPPLANE_ENABLED_DEFINE);
 #endif
+    }
 
     if (order().isSet() || renderBin().isSet())
     {
