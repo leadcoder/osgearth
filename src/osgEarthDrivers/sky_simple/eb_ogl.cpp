@@ -205,7 +205,8 @@ void Texture::set_mag_filter(GLenum filter)
 
 // -----------------------------------------------------------------------------------------------------------------------------------
 
-#if !defined(EB_GLES)
+// glBindImageTexture exists in OpenGL ES 3.1+, only WebGL lacks it.
+#if !defined(__EMSCRIPTEN__)
 void Texture::bind_image(uint32_t unit, uint32_t mip_level, uint32_t layer, GLenum access, GLenum format)
 {
     bind(unit);
