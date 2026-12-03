@@ -1,3 +1,15 @@
+diff -ru a/include/osg/PolygonOffset b/include/osg/PolygonOffset
+--- a/include/osg/PolygonOffset
++++ b/include/osg/PolygonOffset
+@@ -57,7 +57,7 @@
+         virtual bool getModeUsage(StateAttribute::ModeUsage& usage) const
+         {
+             usage.usesMode(GL_POLYGON_OFFSET_FILL);
+-#if !defined(OSG_GLES1_AVAILABLE) && !defined(OSG_GLES2_AVAILABLE)
++#if !defined(OSG_GLES1_AVAILABLE) && !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
+             usage.usesMode(GL_POLYGON_OFFSET_LINE);
+             usage.usesMode(GL_POLYGON_OFFSET_POINT);
+ #endif
 diff -ru a/include/osgViewer/api/X11/GraphicsHandleX11 b/include/osgViewer/api/X11/GraphicsHandleX11
 --- a/include/osgViewer/api/X11/GraphicsHandleX11
 +++ b/include/osgViewer/api/X11/GraphicsHandleX11
@@ -22,6 +34,16 @@ diff -ru a/src/osg/GLExtensions.cpp b/src/osg/GLExtensions.cpp
          #elif defined(OSG_GLES2_AVAILABLE)
              static void *handle = dlopen("libGLESv2.so", RTLD_NOW);
          #elif defined(OSG_GL1_AVAILABLE)
+@@ -1055,7 +1057,8 @@
+ 
+ 
+     isPointSpriteSupported = validContext && (OSG_GLES2_FEATURES || OSG_GLES3_FEATURES || OSG_GL3_FEATURES || isGLExtensionSupported(contextID, "GL_ARB_point_sprite") || isGLExtensionSupported(contextID, "GL_OES_point_sprite") || isGLExtensionSupported(contextID, "GL_NV_point_sprite"));
+-    isPointSpriteModeSupported = isPointSpriteSupported && !OSG_GL3_FEATURES;
++    // GLES2/3: point sprites are always on and GL_POINT_SPRITE is not a valid enable.
++    isPointSpriteModeSupported = isPointSpriteSupported && !OSG_GL3_FEATURES && !OSG_GLES2_FEATURES && !OSG_GLES3_FEATURES;
+     isPointSpriteCoordOriginSupported = validContext && (OSG_GL3_FEATURES || (glVersion >= 2.0f));
+ 
+ 
 diff -ru a/src/osg/State.cpp b/src/osg/State.cpp
 --- a/src/osg/State.cpp
 +++ b/src/osg/State.cpp

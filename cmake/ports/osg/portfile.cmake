@@ -19,7 +19,7 @@ vcpkg_from_github(
         fix-error-c3861.patch
         android.diff
         sdl2-plugin.patch
-        gles3-egl.patch # osgEarth: GLES3 fixes (EGL on X11, Android dlopen, highp on injected built-in declarations, no LOD bias, VAS rebuild on alias reset)
+        gles3-egl.patch # osgEarth: GLES3 fixes (EGL on X11, Android dlopen, highp on injected built-in declarations, no LOD bias, VAS rebuild on alias reset, PolygonOffset and point sprite modes)
 )
 
 file(REMOVE
