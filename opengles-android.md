@@ -259,6 +259,7 @@ Cheapest to most realistic:
   script engine (style expressions such as `feature.properties.name` and `select:` need it) and OSG's freetype
   plugin, and sets a system font (`/system/fonts/RobotoStatic-Regular.ttf`, fallbacks) with
   `Registry::setDefaultFont`.
+  Confirmed on the tablet: smaller city labels appear when zooming in; navigation stays smooth.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 
