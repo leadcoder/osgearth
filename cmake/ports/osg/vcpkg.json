@@ -1,7 +1,7 @@
 {
   "name": "osg",
   "version": "3.6.5",
-  "port-version": 34,
+  "port-version": 35,
   "description": "The OpenSceneGraph is an open source high performance 3D graphics toolkit.",
   "homepage": "https://openscenegraph.github.io/openscenegraph.io/",
   "license": null,

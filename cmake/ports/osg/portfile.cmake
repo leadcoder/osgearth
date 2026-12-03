@@ -91,6 +91,9 @@ endif()
 # On desktop Linux, link libGLESv2 instead of libGL so GL entry points resolve for the EGL ES context.
 if(osg_OPENGL_PROFILE STREQUAL "GLES3")
     list(APPEND OPTIONS "-DOPENGL_HEADER1=#include <GLES3/gl32.h>")
+    # OSG defaults C++ exceptions to OFF for GLES (a leftover from old mobile toolchains), which silently drops
+    # the png, tiff, exr and other plugins; osgEarth needs tiff for elevation tiles. The NDK supports exceptions.
+    list(APPEND OPTIONS -DOSG_CPP_EXCEPTIONS_AVAILABLE=ON)
     if(VCPKG_TARGET_IS_LINUX)
         # OSG adds this as a file dependency, so it must be a full path.
         find_library(osg_GLESV2_LIBRARY NAMES GLESv2 REQUIRED
