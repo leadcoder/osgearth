@@ -33,6 +33,7 @@ using namespace dw;
 
 #define DW_LOG_WARNING(X)
 #define DW_LOG_ERROR(X)
+#define DW_LOG_FATAL(X) // osgEarth: used only in the WebGL/GLES branches
 //#define GL_CHECK_ERROR(X) X
 
 #ifndef GL_TEXTURE_WRAP_R
@@ -176,7 +177,7 @@ void Texture::set_wrapping(GLenum s, GLenum t, GLenum r)
 
 void Texture::set_border_color(float r, float g, float b, float a)
 {
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     float border_color[] = { r, g, b, a };
     GL_CHECK_ERROR(glBindTexture(m_target, m_gl_tex));
     GL_CHECK_ERROR(glTexParameterfv(m_target, GL_TEXTURE_BORDER_COLOR, border_color));
@@ -204,7 +205,7 @@ void Texture::set_mag_filter(GLenum filter)
 
 // -----------------------------------------------------------------------------------------------------------------------------------
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
 void Texture::bind_image(uint32_t unit, uint32_t mip_level, uint32_t layer, GLenum access, GLenum format)
 {
     bind(unit);
@@ -237,7 +238,7 @@ void Texture::set_compare_func(GLenum func)
 
 // -----------------------------------------------------------------------------------------------------------------------------------
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
 Texture1D::Texture1D(uint32_t w, uint32_t array_size, int32_t mip_levels, GLenum internal_format, GLenum format, GLenum type) : Texture()
 {
     m_array_size = array_size;
@@ -437,7 +438,7 @@ Texture2D::Texture2D(uint32_t w, uint32_t h, uint32_t array_size, int32_t mip_le
     {
         if (m_num_samples > 1)
         {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
             assert(false);
             DW_LOG_FATAL("WEBGL: GL_TEXTURE_2D_MULTISAMPLE_ARRAY Not Supported!");
 #else
@@ -454,7 +455,7 @@ Texture2D::Texture2D(uint32_t w, uint32_t h, uint32_t array_size, int32_t mip_le
 
         if (m_num_samples > 1)
         {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
             DW_LOG_FATAL("WEBGL: glTexImage3DMultisample unsupported on WebGL!");
 #else
             if (m_mip_levels > 1)
@@ -491,7 +492,7 @@ Texture2D::Texture2D(uint32_t w, uint32_t h, uint32_t array_size, int32_t mip_le
 
         if (m_num_samples > 1)
         {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
             DW_LOG_FATAL("WEBG  L: glTexImage2DMultisample unsupported on WebGL!");
 #else
             if (m_mip_levels > 1)
@@ -811,7 +812,7 @@ TextureCube::TextureCube(uint32_t w, uint32_t h, uint32_t array_size, int32_t mi
     else
         m_mip_levels = mip_levels;
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     // Allocate memory for mip levels.
     if (array_size > 1)
     {
@@ -877,7 +878,7 @@ void TextureCube::set_data(int face_index, int layer_index, int mip_level, void*
         height = std::max(1, (height / 2));
     }
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     if (m_array_size > 1)
     {
         GL_CHECK_ERROR(glBindTexture(m_target, m_gl_tex));
@@ -958,7 +959,7 @@ void Framebuffer::attach_render_target(uint32_t attachment, Texture* texture, ui
         GL_CHECK_ERROR(ext()->glFramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT + attachment, texture->target(), texture->id(), mip_level));
     }
 
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     if (draw)
         m_attachments[m_render_target_count++] = GL_COLOR_ATTACHMENT0_EXT + attachment;
 
@@ -1020,7 +1021,7 @@ void Framebuffer::attach_render_target(uint32_t attachment, TextureCube* texture
 
     if (texture->array_size() > 1)
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
         DW_LOG_ERROR("WEBGL: glFramebufferTexture3D unsupported!");
 #else
         GL_CHECK_ERROR(ext()->glFramebufferTexture3D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT + attachment, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture->id(), mip_level, layer));
@@ -1031,7 +1032,7 @@ void Framebuffer::attach_render_target(uint32_t attachment, TextureCube* texture
         GL_CHECK_ERROR(ext()->glFramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT + attachment, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture->id(), mip_level));
     }
 
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     if (draw)
         m_attachments[m_render_target_count++] = GL_COLOR_ATTACHMENT0 + attachment;
 
@@ -1075,7 +1076,7 @@ void Framebuffer::attach_depth_stencil_target(Texture* texture, uint32_t layer, 
     }
     else
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
         DW_LOG_ERROR("WEBGL: glFramebufferTexture unsupported!");
 #else
         GL_CHECK_ERROR(ext()->glFramebufferTexture(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, texture->id(), mip_level));
@@ -1097,7 +1098,7 @@ void Framebuffer::attach_depth_stencil_target(TextureCube* texture, uint32_t fac
 
     if (texture->array_size() > 1)
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
         DW_LOG_ERROR("WEBGL: glFramebufferTexture3D unsupported!");
 #else
         GL_CHECK_ERROR(ext()->glFramebufferTexture3D(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture->id(), mip_level, layer));
@@ -1108,7 +1109,7 @@ void Framebuffer::attach_depth_stencil_target(TextureCube* texture, uint32_t fac
         GL_CHECK_ERROR(ext()->glFramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture->id(), mip_level));
     }
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     GL_CHECK_ERROR(glDrawBuffer(GL_NONE));
 #endif
     GL_CHECK_ERROR(glReadBuffer(GL_NONE));
@@ -1136,7 +1137,7 @@ void Framebuffer::check_status()
             error += "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT";
             break;
         }
-#ifndef __EMSCRIPTEN__
+#ifndef EB_GLES
         case GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS:
         {
             error += "GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS";
@@ -1200,7 +1201,7 @@ Shader::Shader(GLenum type, std::string source) : m_type(type)
 
 #if defined(__APPLE__)
     source = "#version 410 core\n" + std::string(source);
-#elif defined(__EMSCRIPTEN__)
+#elif defined(EB_GLES)
     source = "#version 300 es\n precision highp float;\n" + std::string(source);
 #else
     source = "#version 430 core\n" + std::string(source);
@@ -1254,7 +1255,7 @@ bool Shader::compiled()
 
 Program::Program(uint32_t count, Shader** shaders)
 {
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
     if (count == 1 && shaders[0]->type() != GL_COMPUTE_SHADER)
     {
         DW_LOG_ERROR("OPENGL: Compute shader programs can only have one shader.");
@@ -1308,7 +1309,7 @@ Program::Program(uint32_t count, Shader** shaders)
             m_location_map[std::string(name)] = loc;
     }
 
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     // Bind attributes in OpenGL ES/WebGL versions.
 
     //int attrib_count = 0;
@@ -1558,7 +1559,7 @@ Buffer::Buffer(GLenum type, GLenum usage, size_t size, void* data) : m_type(type
     GL_CHECK_ERROR(ext()->glBufferData(m_type, size, data, usage));
     GL_CHECK_ERROR(ext()->glBindBuffer(m_type, 0));
 
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     m_staging = malloc(m_size);
 #endif
 }
@@ -1567,7 +1568,7 @@ Buffer::Buffer(GLenum type, GLenum usage, size_t size, void* data) : m_type(type
 
 Buffer::~Buffer()
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     free(m_staging);
 #endif
     ext()->glDeleteBuffers(1, &m_gl_buffer);
@@ -1605,7 +1606,7 @@ void Buffer::unbind()
 
 void* Buffer::map(GLenum access)
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     m_mapped_size = m_size;
     m_mapped_offset = 0;
     return m_staging;
@@ -1621,7 +1622,7 @@ void* Buffer::map(GLenum access)
 
 void* Buffer::map_range(GLenum access, size_t offset, size_t size)
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     m_mapped_size = size;
     m_mapped_offset = offset;
     return static_cast<char*>(m_staging) + offset;
@@ -1637,7 +1638,7 @@ void* Buffer::map_range(GLenum access, size_t offset, size_t size)
 
 void Buffer::unmap()
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     GL_CHECK_ERROR(glBindBuffer(m_type, m_gl_buffer));
     glBufferSubData(m_type, m_mapped_offset, m_mapped_size, static_cast<char*>(m_staging) + m_mapped_offset);
     GL_CHECK_ERROR(glBindBuffer(m_type, 0));
@@ -1683,7 +1684,7 @@ UniformBuffer::~UniformBuffer() {}
 
 // -----------------------------------------------------------------------------------------------------------------------------------
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(EB_GLES)
 ShaderStorageBuffer::ShaderStorageBuffer(GLenum usage, size_t size, void* data) : Buffer(GL_SHADER_STORAGE_BUFFER, usage, size, data) {}
 
 // -----------------------------------------------------------------------------------------------------------------------------------
@@ -1772,7 +1773,7 @@ Query::~Query()
 
 void Query::query_counter(GLenum type)
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     DW_LOG_FATAL("OPENGL ES: glQueryCounter unsupported on OpenGL ES!");
 #else
     GL_CHECK_ERROR(ext()->glQueryCounter(m_query, type));
@@ -1797,7 +1798,7 @@ void Query::end(GLenum type)
 
 void Query::result_64(uint64_t* ptr)
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     DW_LOG_FATAL("OPENGL ES: glGetQueryObjectui64v unsupported on OpenGL ES!");
 #else
     GL_CHECK_ERROR(ext()->glGetQueryObjectui64v(m_query, GL_QUERY_RESULT, ptr));
@@ -1808,7 +1809,7 @@ void Query::result_64(uint64_t* ptr)
 
 bool Query::result_available()
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(EB_GLES)
     GLuint done = 0;
     GL_CHECK_ERROR(ext()->glGetQueryObjectuiv(m_query, GL_QUERY_RESULT_AVAILABLE, &done));
 #else
