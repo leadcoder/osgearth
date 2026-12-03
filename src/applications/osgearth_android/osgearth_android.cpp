@@ -29,7 +29,12 @@
 #include <osgEarth/MapNode>
 #include <osgEarth/ExampleResources>
 #include <osgEarth/EarthManipulator>
+#include <osgEarth/HTTPClient>
+#include <osgEarth/Cache>
+#include <osgEarth/Registry>
+#include <curl/curl.h>
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
@@ -40,15 +45,83 @@
 #include <string>
 #include <vector>
 
+// Static OSG plugins: tiff decodes elevation tiles, jpeg/png imagery; osg2 (.osgb) plus the osg serializer
+// wrappers are what osgEarth's filesystem tile cache writes and reads.
+USE_OSGPLUGIN(tiff)
+USE_OSGPLUGIN(png)
+USE_OSGPLUGIN(jpeg)
+USE_OSGPLUGIN(osg2)
+USE_SERIALIZER_WRAPPER_LIBRARY(osg)
+USE_COMPRESSOR_WRAPPER(ZLibCompressor) // osgb compression used by the tile cache (lives in libosgDB)
+
 #define LOG_TAG "osgEarthAndroid"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-// The earth file to load, relative to the extracted asset root.
-#define EARTH_FILE "maps/simple.earth"
+// The earth file to load, relative to the extracted asset root. readymap.earth streams imagery and
+// elevation from readymap.org; maps/simple.earth is a bundled offline alternative.
+#define EARTH_FILE "maps/readymap.earth"
 
 namespace
 {
+    //! Turns TLS certificate verification back on for osgEarth's HTTP requests, using a PEM bundle built from
+    //! the Android system CA store (see buildCertificateBundle). osgEarth's HTTPClient disables peer
+    //! verification by default. Applied to every curl handle before each request (onGet runs after osgEarth's
+    //! own options).
+    struct AndroidTlsConfigHandler : public osgEarth::ConfigHandler
+    {
+        std::string bundle;
+
+        explicit AndroidTlsConfigHandler(const std::string& bundleFile) : bundle(bundleFile) { }
+
+        void onInitialize(void* handle) override { apply(handle); }
+        void onGet(void* handle) override { apply(handle); }
+
+        void apply(void* handle)
+        {
+            CURL* curl = static_cast<CURL*>(handle);
+            curl_easy_setopt(curl, CURLOPT_CAINFO, bundle.c_str());
+            curl_easy_setopt(curl, CURLOPT_CAPATH, nullptr);
+            curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+            curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        }
+    };
+
+    //! Concatenates the CA certificates in `certDir` into the PEM bundle `outFile`. Android names its cacerts
+    //! files with OpenSSL's *old* subject hash, so OpenSSL 3 cannot use the directory as a CApath; a bundle
+    //! works, and the PEM reader skips the descriptive text Android appends after each certificate.
+    //! Returns the number of certificate files copied (0 on failure).
+    int buildCertificateBundle(const std::string& certDir, const std::string& outFile)
+    {
+        DIR* dir = ::opendir(certDir.c_str());
+        if (!dir)
+            return 0;
+        std::ofstream out(outFile, std::ios::binary | std::ios::trunc);
+        int count = 0;
+        while (dirent* entry = ::readdir(dir))
+        {
+            if (entry->d_name[0] == '.')
+                continue;
+            std::ifstream in(certDir + "/" + entry->d_name, std::ios::binary);
+            if (!in)
+                continue;
+            out << in.rdbuf() << "\n";
+            ++count;
+        }
+        ::closedir(dir);
+        return out.good() ? count : 0;
+    }
+
+    //! Returns the system CA certificate directory: the updatable Conscrypt APEX copy (Android 14+) if present,
+    //! otherwise the classic system location.
+    std::string systemCertificateDirectory()
+    {
+        struct stat st;
+        if (::stat("/apex/com.android.conscrypt/cacerts", &st) == 0 && S_ISDIR(st.st_mode))
+            return "/apex/com.android.conscrypt/cacerts";
+        return "/system/etc/security/cacerts";
+    }
+
     //! Forwards OSG notifications to logcat (osgEarth's own messages go through its spdlog logcat sink).
     struct LogcatNotifyHandler : public osg::NotifyHandler
     {
@@ -99,6 +172,7 @@ namespace
     {
         android_app* app = nullptr;
         std::string dataRoot;
+        std::string cacheDir;      // tile cache directory (filesystem cache driver)
 
         EGLDisplay display = EGL_NO_DISPLAY;
         EGLConfig config = nullptr;
@@ -192,6 +266,19 @@ namespace
     bool initViewer(Engine& e)
     {
         osgEarth::initialize();
+
+        // Tile cache. Set through the API: osgEarth reads some environment variables (e.g.
+        // OSGEARTH_NOTIFY_LEVEL) during static initialization, which on Android runs when the library is
+        // loaded, before android_main could set them.
+        osgEarth::Config cacheConf("cache");
+        cacheConf.set("driver", "filesystem");
+        cacheConf.set("path", e.cacheDir);
+        osg::ref_ptr<osgEarth::Cache> cache = osgEarth::Util::CacheFactory::create(
+            osgEarth::CacheOptions(osgEarth::ConfigOptions(cacheConf)));
+        if (cache.valid() && !cache->getStatus().isError())
+            osgEarth::Registry::instance()->setDefaultCache(cache.get());
+        else
+            LOGE("Tile cache unavailable at %s", e.cacheDir.c_str());
 
         e.viewer = new osgViewer::Viewer();
         e.viewer->setThreadingModel(osgViewer::ViewerBase::SingleThreaded);
@@ -402,6 +489,23 @@ void android_main(android_app* app)
     ::setenv("PROJ_DATA", (engine.dataRoot + "/proj").c_str(), 1);
     ::setenv("GDAL_DATA", (engine.dataRoot + "/gdal").c_str(), 1);
     LOGI("Assets extracted to %s", engine.dataRoot.c_str());
+
+    // Tile cache in the app's cache directory (the "cache" sibling of internalDataPath, which ends in
+    // "/files"); Android may clear it under storage pressure, which is fine for downloaded tiles.
+    std::string cacheDir = engine.dataRoot.substr(0, engine.dataRoot.rfind('/')) + "/cache/osgearth";
+    ::mkdir(cacheDir.substr(0, cacheDir.rfind('/')).c_str(), 0755);
+    ::mkdir(cacheDir.c_str(), 0755);
+    engine.cacheDir = cacheDir;
+
+    // Verified HTTPS against the Android system CA store.
+    const std::string caDir = systemCertificateDirectory();
+    const std::string caBundle = engine.dataRoot + "/cacerts.pem";
+    const int numCerts = buildCertificateBundle(caDir, caBundle);
+    if (numCerts > 0)
+        osgEarth::HTTPClient::setConfigHandler(new AndroidTlsConfigHandler(caBundle));
+    else
+        LOGE("No CA certificates found in %s; HTTPS servers will not be verified", caDir.c_str());
+    LOGI("Tile cache %s, %d CA certificates from %s", cacheDir.c_str(), numCerts, caDir.c_str());
 
     while (true)
     {
