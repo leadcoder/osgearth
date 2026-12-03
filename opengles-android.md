@@ -271,6 +271,19 @@ Cheapest to most realistic:
   Android link needs.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
+- **ImGui GUI and map picker (2026-12-04, tablet):** the app adds osgEarth's ImGui app engine (as osgearth_imgui):
+  File > Maps lists the bundled `*.earth` files and switches maps between frames (root group before
+  `MapNode::open()`, so the sky can insert itself as a parent; view extensions reconnected, viewpoint kept); Tools
+  has Map, Viewpoints, Sky, Camera, Terrain, Rendering, Annotations, Network Monitor and System. Font rasterized at
+  14 px x density (Roboto), style scaled; the GUI work area is inset by the system bars, so the dock space's central
+  node (the camera viewport) stays between them. Settings in `<files>/imgui.ini`.
+  - Nodekit: ImGui's OpenGL3 backend built with `IMGUI_IMPL_OPENGL_ES3` on GLES; no `GL_MULTISAMPLE` toggle on GLES;
+    touch events are hit-tested against the last frame's windows and routed as a whole sequence to ImGui or the
+    scene (`_touchCaptured` replaces the unused `_dragging`, no ABI change); `ImGuiLTable::Text` without
+    arguments uses `TextUnformatted` (NDK `-Werror=format-security`). Android build needs
+    `-DOSGEARTH_BUILD_IMGUI_NODEKIT=ON`.
+  - Open: no soft keyboard (text fields); sky_simple logs PolygonMode/PointSprite "not supported" every frame on
+    GLES; osgearth_imgui's desktop reload probably opens the MapNode without a parent too (unverified).
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.

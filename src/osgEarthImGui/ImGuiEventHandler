@@ -61,7 +61,7 @@ namespace osgEarth
         bool _initialized = false;
         bool _firstFrame = true;
         bool _autoAdjustProjectionMatrix = true;
-        bool _dragging = false;
+        bool _touchCaptured = false; // the current touch sequence belongs to ImGui (see handle())
 
         static void* handleStartEntry(ImGuiContext* ctx, ImGuiSettingsHandler* handler, const char* name);
 

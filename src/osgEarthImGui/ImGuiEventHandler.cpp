@@ -146,20 +146,25 @@ void ImGuiEventHandler::render(osg::RenderInfo& ri)
 
         auto dockSpaceId = ImGui::DockSpaceOverViewport(ImGui::GetMainViewport(), dockspace_flags);
 
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
         // Disable multisampling only while drawing the UI. Restore the actual GL
         // state afterwards so it stays in sync with OSG's cached scene state.
+        // (OpenGL ES has no GL_MULTISAMPLE capability; it is an invalid enum there.)
         const GLboolean multisampleEnabled = glIsEnabled(GL_MULTISAMPLE);
         glDisable(GL_MULTISAMPLE);
+#endif
 
         draw(ri);
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
         if (multisampleEnabled)
             glEnable(GL_MULTISAMPLE);
         else
             glDisable(GL_MULTISAMPLE);
+#endif
 
         auto centralNode = ImGui::DockBuilderGetCentralNode(dockSpaceId);
 
@@ -213,6 +218,83 @@ namespace
         io.AddKeyEvent(ImGuiMod_Alt, (ea.getModKeyMask() & ea.MODKEY_ALT) != 0);
         io.AddKeyEvent(ImGuiMod_Super, (ea.getModKeyMask() & ea.MODKEY_SUPER) != 0);
     }
+
+    //! True if `pos` (ImGui display coordinates) is over a window ImGui drew in the last frame. Mirrors
+    //! ImGui's internal FindHoveredWindow(), which only runs inside NewFrame(); OSG events are handled
+    //! between frames, where each window's Active flag and rectangles still describe the last frame.
+    //! Requires a current ImGui context.
+    bool isOverWindow(const ImVec2& pos)
+    {
+        ImGuiContext& g = *GImGui;
+        for (int i = g.Windows.Size - 1; i >= 0; --i)
+        {
+            const ImGuiWindow* window = g.Windows[i];
+            if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs))
+                continue;
+            if (!window->OuterRectClipped.ContainsWithPad(pos, g.Style.TouchExtraPadding))
+                continue;
+            // The dock space host has a hole over its pass-through central node (the 3D view).
+            if (window->HitTestHoleSize.x != 0)
+            {
+                const float x0 = window->Pos.x + (float)window->HitTestHoleOffset.x;
+                const float y0 = window->Pos.y + (float)window->HitTestHoleOffset.y;
+                const ImRect hole(x0, y0, x0 + (float)window->HitTestHoleSize.x, y0 + (float)window->HitTestHoleSize.y);
+                if (hole.Contains(pos))
+                    continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    //! Routes a multi-touch event. A touch has no hover before it lands, so io.WantCaptureMouse (computed
+    //! from the previous frame's hover state) cannot tell whether it hit the GUI. Instead the first touch of
+    //! a sequence is hit-tested against the windows of the last frame, and the whole sequence (until the
+    //! final release) goes either to ImGui, as left mouse button input from a touch screen, or to the scene.
+    //! A touch outside the GUI while a popup or menu is open goes to ImGui too, so it closes the popup.
+    //! `captured` holds the routing of the current sequence. Returns true if ImGui consumed the event.
+    bool handleTouch(const osgGA::GUIEventAdapter& ea, ImGuiIO& io, bool& captured)
+    {
+        // The first touch point drives the emulated mouse (osgGA::EventQueue sets the event's X/Y from it).
+        const ImVec2 pos(ea.getX(), io.DisplaySize.y - ea.getY());
+
+        switch (ea.getEventType())
+        {
+        case osgGA::GUIEventAdapter::PUSH:
+            if (!captured)
+            {
+                if (!isOverWindow(pos) && GImGui->OpenPopupStack.Size == 0)
+                    return false;
+                captured = true;
+                io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                io.AddMousePosEvent(pos.x, pos.y);
+                io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            }
+            return true; // further fingers of a captured sequence are ignored
+
+        case osgGA::GUIEventAdapter::DRAG:
+        case osgGA::GUIEventAdapter::MOVE:
+            if (!captured)
+                return false;
+            io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+            io.AddMousePosEvent(pos.x, pos.y);
+            return true;
+
+        case osgGA::GUIEventAdapter::RELEASE:
+            if (!captured)
+                return false;
+            captured = false;
+            io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+            io.AddMousePosEvent(pos.x, pos.y);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            // No hover once the finger is lifted; ImGui's input queue applies this after the release.
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            return true;
+
+        default:
+            return captured;
+        }
+    }
 }
 
 bool ImGuiEventHandler::handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIActionAdapter& aa)
@@ -241,6 +323,11 @@ bool ImGuiEventHandler::handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIActio
     }
 
     ImGuiIO& io = ImGui::GetIO();
+
+    if (ea.isMultiTouchEvent())
+    {
+        return handleTouch(ea, io, _touchCaptured);
+    }
 
     switch (ea.getEventType())
     {

@@ -22,9 +22,14 @@
 // finger), zoom (pinch), rotate (twist / two-finger drag) and zoom-in (double tap).
 // Touch sensitivity is normalized to the viewport size, so a swipe moves the map like a mouse drag;
 // per-gesture factors are the TOUCH_*_SCALE constants.
+//
+// GUI: osgEarth's ImGui app engine (as in osgearth_imgui) draws a menu bar with a map picker (File > Maps)
+// and a selection of tool panels. Touches that land on the GUI go to ImGui (ImGuiEventHandler hit-tests
+// them), all others to the globe. The GUI is sized for the screen density and stays between the system bars.
 
 #include <android_native_app_glue.h>
 #include <android/asset_manager.h>
+#include <android/configuration.h>
 #include <android/log.h>
 #include <jni.h>
 #include <EGL/egl.h>
@@ -40,7 +45,20 @@
 #include <osgEarth/HTTPClient>
 #include <osgEarth/Cache>
 #include <osgEarth/Registry>
+#include <osgEarth/Extension>
 #include <osgText/Font>
+#include <osgDB/ReadFile>
+#include <osgEarthImGui/ImGuiApp>
+#include <osgEarthImGui/LayersGUI>
+#include <osgEarthImGui/ViewpointsGUI>
+#include <osgEarthImGui/EnvironmentGUI>
+#include <osgEarthImGui/CameraGUI>
+#include <osgEarthImGui/TerrainGUI>
+#include <osgEarthImGui/RenderingGUI>
+#include <osgEarthImGui/AnnotationsGUI>
+#include <osgEarthImGui/NetworkMonitorGUI>
+#include <osgEarthImGui/SystemGUI>
+#include <osgEarthImGui/imgui_internal.h>
 #include <curl/curl.h>
 
 #include <dirent.h>
@@ -68,10 +86,15 @@ USE_COMPRESSOR_WRAPPER(ZLibCompressor) // osgb compression used by the tile cach
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-// The earth file to load, relative to the extracted asset root. features.earth adds country boundaries and
-// city labels to the online ReadyMap imagery and elevation; readymap.earth (online, terrain only) and
-// simple.earth (bundled, offline) are alternatives.
-#define EARTH_FILE "maps/features.earth"
+// The bundled earth files (File > Maps lists all of them) live in this directory under the extracted asset
+// root; DEFAULT_MAP loads at startup. features.earth adds country boundaries and city labels to the online
+// ReadyMap imagery and elevation; readymap.earth (online, terrain only) and simple.earth (bundled, offline)
+// are alternatives.
+#define MAPS_DIR "maps"
+#define DEFAULT_MAP "features.earth"
+
+// GUI size at 160 dpi (Android's baseline density); scaled by the screen density.
+const float GUI_FONT_SIZE = 14.0f;  // pixels
 
 // Touch gesture speeds, relative to a mouse drag of the same fraction of the viewport (see applyLayout).
 // Twist (two-finger rotate) works on the finger angle and is not scaled.
@@ -247,6 +270,78 @@ namespace
         }
     };
 
+    //! Lists the *.earth files in `dir`, sorted by name. Returns an empty list if the directory is unreadable.
+    std::vector<std::string> listEarthFiles(const std::string& dir)
+    {
+        std::vector<std::string> files;
+        if (DIR* d = ::opendir(dir.c_str()))
+        {
+            while (dirent* entry = ::readdir(d))
+            {
+                const std::string name = entry->d_name;
+                if (name.size() > 6 && name.compare(name.size() - 6, 6, ".earth") == 0)
+                    files.push_back(name);
+            }
+            ::closedir(d);
+        }
+        std::sort(files.begin(), files.end());
+        return files;
+    }
+
+    //! "Maps" panel: lists the bundled earth files; tapping one requests a switch to it. The switch itself
+    //! happens in the main loop between frames (see switchMap), never inside ImGui's draw callback.
+    class MapPickerGUI : public osgEarth::ImGuiPanel
+    {
+    public:
+        explicit MapPickerGUI(const std::string& dir) : ImGuiPanel("Maps"), _dir(dir) { }
+
+        std::string current;   // file name of the loaded map
+        std::string requested; // file name to switch to; consumed (cleared) by the main loop
+
+        void draw(osg::RenderInfo&) override
+        {
+            if (!isVisible())
+                return;
+            if (_files.empty())
+                _files = listEarthFiles(_dir);
+
+            ImGui::Begin(name(), visible(), ImGuiWindowFlags_AlwaysAutoResize);
+            for (const auto& file : _files)
+            {
+                if (ImGui::Selectable(file.c_str(), file == current) && file != current)
+                    requested = file;
+            }
+            if (_files.empty())
+                ImGui::TextUnformatted("No maps found");
+            ImGui::End();
+        }
+
+    private:
+        std::string _dir;
+        std::vector<std::string> _files;
+    };
+
+    //! ImGuiAppEngine that keeps the GUI between the system bars. The insets (pixels, set by applyLayout) are
+    //! added to the main viewport's work area, where the menu bar and the dock space are placed; the dock
+    //! space's central node, which ImGuiEventHandler applies as the camera viewport, then excludes the bars.
+    class AndroidGUI : public osgEarth::ImGuiAppEngine
+    {
+    public:
+        int insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0;
+
+        void draw(osg::RenderInfo& ri) override
+        {
+            // NewFrame() reset the build work offsets; BeginMainMenuBar() (in ImGuiAppEngine::draw) and the
+            // next frame's dock space use them.
+            auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+            viewport->BuildWorkOffsetMin.x += (float)insetLeft;
+            viewport->BuildWorkOffsetMin.y += (float)insetTop;
+            viewport->BuildWorkOffsetMax.x -= (float)insetRight;
+            viewport->BuildWorkOffsetMax.y -= (float)insetBottom;
+            ImGuiAppEngine::draw(ri);
+        }
+    };
+
     //! EGL objects, the viewer and lifecycle state. Owned by android_main; everything runs on the native
     //! activity's thread. The display, config, context and viewer persist across window loss; the surface
     //! exists only while the activity has a window.
@@ -264,6 +359,11 @@ namespace
 
         osg::ref_ptr<osgViewer::Viewer> viewer;
         osg::observer_ptr<osgViewer::GraphicsWindow> window;
+
+        osg::ref_ptr<AndroidGUI> gui;          // also one of the viewer's event handlers
+        MapPickerGUI* mapPicker = nullptr;     // owned by gui
+        float density = 1.0f;                  // screen density relative to 160 dpi
+        std::string imguiIni;                  // ImGui settings file; ImGui keeps a pointer to the string
 
         JNIEnv* jni = nullptr;     // android_main's thread, attached to the Java VM
 
@@ -356,6 +456,116 @@ namespace
         e.surface = EGL_NO_SURFACE;
     }
 
+    //! Adds the ImGui menu bar and panels to the viewer (in front of the other event handlers, so touches on
+    //! the GUI do not reach the manipulator). The font is rasterized at the physical size (GUI_FONT_SIZE
+    //! scaled by the screen density) instead of being magnified, so text stays sharp; the device pixel ratio
+    //! osgEarth uses for labels stays 1. Settings (open panels) persist in e.imguiIni.
+    void installGUI(Engine& e)
+    {
+        osg::ref_ptr<AndroidGUI> gui = new AndroidGUI();
+
+        auto* picker = new MapPickerGUI(e.dataRoot + "/" MAPS_DIR);
+        gui->add("File", picker);
+        gui->add("Tools", new osgEarth::LayersGUI());
+        gui->add("Tools", new osgEarth::ViewpointsGUI());
+        gui->add("Tools", new osgEarth::EnvironmentGUI("Sky", false, true));
+        gui->add("Tools", new osgEarth::CameraGUI());
+        gui->add("Tools", new osgEarth::TerrainGUI());
+        gui->add("Tools", new osgEarth::RenderingGUI());
+        gui->add("Tools", new osgEarth::AnnotationsGUI());
+        gui->add("Tools", new osgEarth::NetworkMonitorGUI());
+        gui->add("Tools", new osgEarth::SystemGUI());
+
+        const float scale = e.density;
+        const std::string* iniPath = &e.imguiIni;
+        gui->onStartup = [scale, iniPath]()
+        {
+            ImGuiIO& io = ImGui::GetIO();
+            io.IniFilename = iniPath->c_str();
+            io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+            // Dragging inside a window scrolls or edits widgets instead of moving the window.
+            io.ConfigWindowsMoveFromTitleBarOnly = true;
+
+            bool haveFont = false;
+            for (const char* path : { "/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/Roboto-Regular.ttf",
+                                      "/system/fonts/DroidSans.ttf" })
+            {
+                if (::access(path, R_OK) == 0 && io.Fonts->AddFontFromFileTTF(path, GUI_FONT_SIZE * scale))
+                {
+                    haveFont = true;
+                    break;
+                }
+            }
+            if (!haveFont)
+            {
+                ImFontConfig config;
+                config.SizePixels = 13.0f * scale;
+                io.Fonts->AddFontDefault(&config);
+            }
+
+            ImGuiStyle& style = ImGui::GetStyle();
+            style.TouchExtraPadding = ImVec2(2.0f, 2.0f); // fingers are less precise than a mouse
+            style.ScaleAllSizes(scale);
+        };
+
+        e.mapPicker = picker;
+        e.gui = gui;
+        e.viewer->getEventHandlers().push_front(gui.get());
+    }
+
+    //! Replaces the current map with the earth file `fileName` (in the maps directory), keeping the camera
+    //! viewpoint. Like MapNodeHelper::load, the map gets a root group before it is opened, because extensions
+    //! such as the sky insert themselves as the MapNode's parent when it opens; view extensions are then
+    //! disconnected from the old map and connected for the new one, and the manipulator is re-attached.
+    //! Runs between frames on the render thread. Keeps the current map and returns false if the file does
+    //! not load.
+    bool switchMap(Engine& e, const std::string& fileName)
+    {
+        const std::string path = e.dataRoot + "/" MAPS_DIR "/" + fileName;
+        osgViewer::View& view = *e.viewer;
+        osgEarth::MapNode* previous = osgEarth::MapNode::get(view.getSceneData());
+
+        osg::ref_ptr<osg::Node> node = osgDB::readRefNodeFile(path);
+        osgEarth::MapNode* mapNode = osgEarth::MapNode::get(node.get());
+        osg::ref_ptr<osg::Group> root = new osg::Group();
+        if (node.valid())
+            root->addChild(node.get());
+        if (!mapNode || !mapNode->open())
+        {
+            LOGE("Failed to load %s; keeping the current map", path.c_str());
+            return false;
+        }
+
+        using EM = osgEarth::Util::EarthManipulator;
+        auto* manip = dynamic_cast<EM*>(view.getCameraManipulator());
+        osgEarth::Viewpoint viewpoint;
+        if (manip)
+        {
+            viewpoint = manip->getViewpoint();
+            viewpoint.setNode(nullptr);
+        }
+
+        if (previous)
+        {
+            for (auto& extension : previous->getExtensions())
+                if (auto* viewIF = osgEarth::ExtensionInterface<osg::View>::get(extension.get()))
+                    viewIF->disconnect(&view);
+        }
+
+        if (manip)
+            manip->setNode(nullptr);
+        view.setSceneData(root.get());
+        if (manip)
+            manip->setViewpoint(viewpoint, 0.0);
+
+        for (auto& extension : mapNode->getExtensions())
+            if (auto* viewIF = osgEarth::ExtensionInterface<osg::View>::get(extension.get()))
+                viewIF->connect(&view);
+
+        LOGI("Loaded %s", path.c_str());
+        return true;
+    }
+
     //! Builds the viewer embedded in the current EGL context and loads the earth file through
     //! MapNodeHelper, exactly as osgearth_viewer does. Requires the EGL context to be current.
     bool initViewer(Engine& e)
@@ -416,7 +626,7 @@ namespace
             e.viewer->setCameraManipulator(manip.get());
         }
 
-        std::string earthFile = e.dataRoot + "/" + EARTH_FILE;
+        std::string earthFile = e.dataRoot + "/" MAPS_DIR "/" DEFAULT_MAP;
         std::vector<std::string> argStrings = { "osgearth_android", earthFile };
         std::vector<char*> argv;
         for (auto& s : argStrings)
@@ -432,6 +642,8 @@ namespace
             return false;
         }
         e.viewer->setSceneData(node.get());
+        installGUI(e);
+        e.mapPicker->current = DEFAULT_MAP;
         e.viewer->realize();
         LOGI("Loaded %s", earthFile.c_str());
         return true;
@@ -527,6 +739,14 @@ namespace
             e.framesSinceInsets = 0;
         }
 
+        if (e.gui.valid())
+        {
+            e.gui->insetLeft = e.insetLeft;
+            e.gui->insetTop = e.insetTop;
+            e.gui->insetRight = e.insetRight;
+            e.gui->insetBottom = e.insetBottom;
+        }
+
         const int x = e.insetLeft;
         const int y = e.insetBottom;
         const int vw = std::max(1, w - e.insetLeft - e.insetRight);
@@ -551,17 +771,19 @@ namespace
             e.insetLeft, e.insetTop, e.insetRight, e.insetBottom);
     }
 
-    //! Clears the whole surface (system bar areas included) to black, then restores the content viewport;
+    //! Clears the whole surface (system bar areas included) to black, then restores the camera viewport;
     //! OSG only clears inside the camera viewport and skips re-issuing a viewport it believes is applied.
+    //! The camera viewport is the GUI's central area when the GUI is shown, otherwise the content viewport.
     void clearOutsideViewport(const Engine& e)
     {
-        if (e.vpW == e.width && e.vpH == e.height)
+        const osg::Viewport* vp = e.viewer->getCamera()->getViewport();
+        if (!vp || ((int)vp->width() == e.width && (int)vp->height() == e.height))
             return;
         glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, e.width, e.height);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
-        glViewport(e.vpX, e.vpY, e.vpW, e.vpH);
+        glViewport((GLint)vp->x(), (GLint)vp->y(), (GLsizei)vp->width(), (GLsizei)vp->height());
     }
 
     //! Releases the viewer's GL objects (with the context current) and destroys all EGL objects.
@@ -749,6 +971,11 @@ void android_main(android_app* app)
     Engine engine;
     engine.app = app;
     engine.dataRoot = app->activity->internalDataPath;
+    engine.imguiIni = engine.dataRoot + "/imgui.ini";
+    const int32_t dpi = AConfiguration_getDensity(app->config);
+    if (dpi > 0 && dpi != ACONFIGURATION_DENSITY_ANY && dpi != ACONFIGURATION_DENSITY_NONE)
+        engine.density = (float)dpi / (float)ACONFIGURATION_DENSITY_MEDIUM;
+    LOGI("Screen density %d dpi (GUI scale %.2f)", dpi, engine.density);
     app->userData = &engine;
     app->onAppCmd = onAppCmd;
     app->onInputEvent = onInputEvent;
@@ -808,6 +1035,13 @@ void android_main(android_app* app)
             applyLayout(engine);
             clearOutsideViewport(engine);
             engine.viewer->frame();
+            if (engine.mapPicker && !engine.mapPicker->requested.empty())
+            {
+                const std::string requested = engine.mapPicker->requested;
+                engine.mapPicker->requested.clear();
+                if (switchMap(engine, requested))
+                    engine.mapPicker->current = requested;
+            }
             if (!eglSwapBuffers(engine.display, engine.surface))
             {
                 const EGLint err = eglGetError();

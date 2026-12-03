@@ -323,7 +323,12 @@ namespace ImGuiLTable
         ImGui::Text("%s", label);
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1);
-        ImGui::Text(format, args...);
+        // Without arguments the "format" is plain text; passing it as a format string trips
+        // -Werror=format-security (Android NDK default).
+        if constexpr (sizeof...(Args) == 0)
+            ImGui::TextUnformatted(format);
+        else
+            ImGui::Text(format, args...);
     }
 
     static void TextUnformatted(const char* label, const char* value)
