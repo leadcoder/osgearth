@@ -1,7 +1,8 @@
 <!--
 osgEarth Android viewer: default map.
 ReadyMap imagery and elevation (https://readymap.org, see its terms of use), country boundaries clipped at
-the horizon, and city labels whose size and color depend on the city's rank and the zoom level.
+the horizon, city labels whose size and color depend on the city's rank and the zoom level, and an atmospheric
+sky with sun, moon and stars (O'Neil model on OpenGL ES).
 Feature data is bundled with the app and extracted next to this file (../data).
 -->
 <map name="osgEarth Android">
@@ -69,6 +70,10 @@ Feature data is bundled with the app and extracted next to this file (../data).
             ]]></style>
         </styles>
     </TiledFeatureModel>
+
+    <sky_simple>
+        <moon_image>../data/moon_1024x512.jpg</moon_image>
+    </sky_simple>
 
     <screen_space_layout>
         <sort_by_priority>true</sort_by_priority>

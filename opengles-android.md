@@ -260,6 +260,10 @@ Cheapest to most realistic:
   plugin, and sets a system font (`/system/fonts/RobotoStatic-Regular.ttf`, fallbacks) with
   `Registry::setDefaultFont`.
   Confirmed on the tablet: smaller city labels appear when zooming in; navigation stays smooth.
+- **Sky in the app (2026-12-03, tablet):** `features.earth` has `<sky_simple>` (O'Neil atmosphere, sun, moon,
+  stars) with the bundled `moon_1024x512.jpg`; the app links `osgdb_osgearth_sky_simple`. `Texture::bind_image`
+  in the Bruneton code is now excluded only for WebGL (GLES 3.1+ has `glBindImageTexture`), which the static
+  Android link needs.
   - Open: one GL `invalid operation` after the first `compileGLObjects` on the emulator; `javascript_qjs`
     script engine not linked.
 

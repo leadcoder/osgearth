@@ -26,6 +26,7 @@ target_link_libraries(osgearth_android PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_earth>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_engine_rex>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_sky_gl>"
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_sky_simple>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_cache_filesystem>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_vdatum_egm96>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_stbdxt>"
@@ -58,6 +59,7 @@ set(APK_ASSETS
     "data=${PROJECT_SOURCE_DIR}/data/world.dbf"
     "data=${PROJECT_SOURCE_DIR}/data/world.prj"
     "data=${PROJECT_SOURCE_DIR}/data/cities.gpkg"
+    "data=${PROJECT_SOURCE_DIR}/data/moon_1024x512.jpg"
     "proj=${VCPKG_SHARE}/proj"
     "gdal=${VCPKG_SHARE}/gdal")
 list(JOIN APK_ASSETS "|" APK_ASSETS_ARG)
