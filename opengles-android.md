@@ -256,6 +256,7 @@ Cheapest to most realistic:
     assigned; with NVIDIA-style aliasing (`resetVertexAttributeAlias(false)`) slots 1, 6 and 7 stayed null, and
     clamped annotations use slot 6 (`Clamping::AnchorAttrLocation`). The osg overlay patch now only grows the
     list (port version 38). Compact aliasing (core profile, GLES) fills slots 0-12, which hid the bug there.
+    Rebuilt arm64 app with port 38 confirmed on the Galaxy Tab S10 (2026-12-04): renders as before, no crashes.
   - Missing sample data (not GLES): `cow.osg`, `red_flag.osg`, `moon_1024x512.jpg`.
 - **Features and labels in the Android app (2026-12-03, Galaxy Tab S10):** default map
   `src/applications/osgearth_android/maps/features.earth` = ReadyMap imagery/elevation + country boundaries
