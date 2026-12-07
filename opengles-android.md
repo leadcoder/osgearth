@@ -295,8 +295,11 @@ Cheapest to most realistic:
   registered, so `osgearth_viewer` cannot open a window. Desktop development uses
   `cmake/triplets/x64-linux-osg-dynamic.cmake` (OSG shared, other deps static) in `build/desktop/`.
   Android (static OSG) will need `USE_GRAPHICSWINDOW`/`USE_OSGPLUGIN` in the app shell.
-- Fixed: fontconfig link error for shared osgEarth + static OSG (`CMakeLists.txt`); GCC two-phase lookup
-  error for `evaluateExpression` (`ScriptEngine` header); null `VirtualProgram` deref in `PBRMaterialTests.cpp`.
+- Not on this branch: the triplet and the fontconfig link fix for shared osgEarth + static OSG are on the
+  `linux-static-deps` branch; the GCC fixes needed to build `osgearth_tests` (two-phase lookup of
+  `evaluateExpression`, null `VirtualProgram` in `PBRMaterialTests.cpp`) are on `linux-gcc-fixes`. The desktop
+  GL reference build (`build/desktop`) uses a copy of the triplet in `build/triplets/` (ignored) and needs the
+  GCC fixes applied temporarily when the unit tests are built.
 - Runtime environment: `LD_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/lib`,
   `OSG_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/plugins`, `GDAL_DATA=<vcpkg_installed>/share/gdal`.
 - `osgearth_tests`: 181/187 pass. Remaining: PathTests (Windows drive paths on Linux), FeatureTests:300
