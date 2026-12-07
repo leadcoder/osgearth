@@ -124,7 +124,7 @@ Cheapest to most realistic:
   - `Capabilities.cpp`: GLES treated as core profile (no `GL_CONTEXT_PROFILE_MASK` query, no point-sprite enable);
     `GL_MAX_VERTEX_OUTPUT_COMPONENTS` instead of `GL_MAX_VERTEX_VARYING_COMPONENTS`.
   - Debug aids: `OSGEARTH_DUMP_SHADERS=1` (merged sources), `MESA_DEBUG=1` (names the failing GL call).
-  - Desktop verified (`build/desktop`): `osgearth_tests` unchanged (181/187, same 6 failures + exit segfault);
+  - Desktop verified (`build/desktop`, since replaced by `build/linux-dynamic`): `osgearth_tests` unchanged (181/187, same 6 failures + exit segfault);
     `simple.earth` and `composite_elevation.earth` frames are pixel-identical to the pre-change build; no shader errors.
 - **Status: elevation (2026-12-02).** `composite_elevation.earth` (ContourMap over GDAL elevation) renders on GLES
   and matches the desktop frame (max 3/255 difference); `simple.earth` is pixel-identical to desktop.
@@ -292,14 +292,14 @@ Cheapest to most realistic:
 ## Baseline: vanilla master on Linux (2026-12-01)
 
 - The vcpkg `x64-linux` triplet builds OSG **static**: plugins are `.a` and the X11 windowing system is never
-  registered, so `osgearth_viewer` cannot open a window. Desktop development uses
-  `cmake/triplets/x64-linux-osg-dynamic.cmake` (OSG shared, other deps static) in `build/desktop/`.
-  Android (static OSG) will need `USE_GRAPHICSWINDOW`/`USE_OSGPLUGIN` in the app shell.
-- Not on this branch: the triplet and the fontconfig link fix for shared osgEarth + static OSG are on the
-  `linux-static-deps` branch; the GCC fixes needed to build `osgearth_tests` (two-phase lookup of
-  `evaluateExpression`, null `VirtualProgram` in `PBRMaterialTests.cpp`) are on `linux-gcc-fixes`. The desktop
-  GL reference build (`build/desktop`) uses a copy of the triplet in `build/triplets/` (ignored) and needs the
-  GCC fixes applied temporarily when the unit tests are built.
+  registered, so `osgearth_viewer` cannot open a window. The desktop GL reference build is
+  `build/linux-dynamic/` with vcpkg's stock `x64-linux-dynamic` triplet (all dependencies shared, still using the
+  osg overlay port), installed to `build/install/`. Android (static OSG) needs
+  `USE_GRAPHICSWINDOW`/`USE_OSGPLUGIN` in the app shell.
+- Not on this branch: building `osgearth_tests` with GCC needs the fixes on the `linux-gcc-fixes` branch
+  (two-phase lookup of `evaluateExpression`, null `VirtualProgram` in `PBRMaterialTests.cpp`); apply them
+  temporarily (`git cherry-pick -n linux-gcc-fixes`, build, restore). The earlier `x64-linux-osg-dynamic`
+  triplet (OSG shared, other deps static) and its fontconfig link fix are on `linux-static-deps`.
 - Runtime environment: `LD_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/lib`,
   `OSG_LIBRARY_PATH=<install>/lib:<vcpkg_installed>/plugins`, `GDAL_DATA=<vcpkg_installed>/share/gdal`.
 - `osgearth_tests`: 181/187 pass. Remaining: PathTests (Windows drive paths on Linux), FeatureTests:300
