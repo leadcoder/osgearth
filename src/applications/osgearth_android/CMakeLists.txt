@@ -36,6 +36,7 @@ target_link_libraries(osgearth_android PRIVATE
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_vdatum_egm96>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_stbdxt>"
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_scriptengine_javascript_qjs>"
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,osgdb_osgearth_viewpoints>" # <viewpoints> in earth files (Viewpoints panel)
     osgEarthImGui
     unofficial::osg::osgdb_tiff
     unofficial::osg::osgdb_png
@@ -56,6 +57,7 @@ set(APK_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/osgearth-${ANDROID_ABI}.apk")
 set(VCPKG_SHARE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
 set(APK_ASSETS
     "maps=${CMAKE_CURRENT_SOURCE_DIR}/maps/features.earth"
+    "maps=${CMAKE_CURRENT_SOURCE_DIR}/maps/models.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/simple.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/readymap.earth"
     "maps=${PROJECT_SOURCE_DIR}/tests/viewpoints.xml"
@@ -66,6 +68,16 @@ set(APK_ASSETS
     "data=${PROJECT_SOURCE_DIR}/data/world.prj"
     "data=${PROJECT_SOURCE_DIR}/data/cities.gpkg"
     "data=${PROJECT_SOURCE_DIR}/data/moon_1024x512.jpg"
+    "data=${PROJECT_SOURCE_DIR}/data/cessna.osgb"
+    "data=${PROJECT_SOURCE_DIR}/data/loopix/tree4.osgb"
+    "data=${PROJECT_SOURCE_DIR}/data/points.shp"
+    "data=${PROJECT_SOURCE_DIR}/data/points.shx"
+    "data=${PROJECT_SOURCE_DIR}/data/points.dbf"
+    "data=${PROJECT_SOURCE_DIR}/data/points.prj"
+    "data=${PROJECT_SOURCE_DIR}/data/boston-parks.shp"
+    "data=${PROJECT_SOURCE_DIR}/data/boston-parks.shx"
+    "data=${PROJECT_SOURCE_DIR}/data/boston-parks.dbf"
+    "data=${PROJECT_SOURCE_DIR}/data/boston-parks.prj"
     "proj=${VCPKG_SHARE}/proj"
     "gdal=${VCPKG_SHARE}/gdal")
 list(JOIN APK_ASSETS "|" APK_ASSETS_ARG)

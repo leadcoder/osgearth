@@ -1,0 +1,79 @@
+<!--
+osgEarth Android viewer: 3D model test map.
+ReadyMap imagery and elevation (https://readymap.org, see its terms of use) with three kinds of models:
+- a model layer placing one model at a fixed location (Cessna over Boston Common),
+- point-model substitution, one model per feature (Cessnas over the Florida sample points),
+- instanced trees scattered randomly inside polygons (Boston parks), with alpha and per-instance
+  scale and heading.
+Feature data and models are bundled with the app and extracted next to this file (../data).
+-->
+<map name="osgEarth Android models">
+
+    <TMSImage name="ReadyMap 15m Imagery">
+        <url>https://readymap.org/readymap/tiles/1.0.0/7/</url>
+    </TMSImage>
+
+    <TMSImage name="ReadyMap Boston Imagery">
+        <url>https://readymap.org/readymap/tiles/1.0.0/22/</url>
+    </TMSImage>
+
+    <TMSElevation name="ReadyMap 90m Elevation">
+        <url>https://readymap.org/readymap/tiles/1.0.0/116/</url>
+        <vdatum>egm96</vdatum>
+    </TMSElevation>
+
+    <Model name="Cessna">
+        <url>../data/cessna.osgb</url>
+        <location lat="42.3550" long="-71.0660" hat="100"/>
+    </Model>
+
+    <OGRFeatures name="points-data">
+        <url>../data/points.shp</url>
+    </OGRFeatures>
+
+    <FeatureModel name="Points" features="points-data">
+        <styles>
+            <style type="text/css">
+                default {
+                   model:       "../data/cessna.osgb";
+                   model-scale: 300;
+                   altitude-offset: 20000;
+                }
+            </style>
+        </styles>
+    </FeatureModel>
+
+    <TiledFeatureModel name="Parks">
+        <OGRFeatures name="parks">
+            <url>../data/boston-parks.shp</url>
+        </OGRFeatures>
+        <min_level>3</min_level>
+        <feature_indexing enabled="false"/>
+        <styles>
+            <style type="text/css">
+                default {
+                   model:              "../data/tree4.osgb";
+                   model-scale:        0.15 + 0.1*Math.random();
+                   model-placement:    random;
+                   model-density:      3000;
+                   model-heading:      Math.random() * 360.0;
+                   altitude-clamping:  terrain;
+                   render-transparent: true;
+                   render-min-alpha:   0.15;
+                }
+            </style>
+        </styles>
+    </TiledFeatureModel>
+
+    <viewpoints time="1.0" home="0">
+        <viewpoint name="Boston Common trees" heading="30" lat="42.3550" long="-71.0660" height="0" pitch="-12"
+                   range="250"/>
+        <viewpoint name="Cessna over Boston" heading="30" lat="42.3550" long="-71.0660" height="100" pitch="-15"
+                   range="60"/>
+        <viewpoint name="Boston parks" heading="24" lat="42.34425" long="-71.076262" height="0" pitch="-21.6"
+                   range="3450"/>
+        <viewpoint name="Florida points" heading="0" lat="25.8" long="-81.0" height="0" pitch="-35"
+                   range="600000"/>
+    </viewpoints>
+
+</map>
