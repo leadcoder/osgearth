@@ -5,6 +5,7 @@
 */
 #include <osgEarth/Elevation>
 #include <osgEarth/Registry>
+#include <osgEarth/Capabilities>
 #include <osgEarth/Map>
 #include <osgEarth/Progress>
 #include <osgEarth/Math>
@@ -263,7 +264,10 @@ NormalMapGenerator::createNormalMap(const TileKey& key, const Map* map, unsigned
     if (!map)
         return NULL;
 
-    const bool compress = true;
+    // Compress to RGTC2 (BC5) only where the GPU can decode it. GLES drivers without RGTC (e.g. Mali)
+    // reject the compressed upload with GL_INVALID_ENUM, leaving the terrain without a normal map.
+    const bool compress =
+        Registry::capabilities().supportsTextureCompression(osg::Texture::USE_RGTC2_COMPRESSION);
 
     // the sampling goes a LOT faster if the normal map size is the same as the elevation tile size,
     // since there are fewer unique samples to take.

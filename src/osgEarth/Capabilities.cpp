@@ -396,7 +396,12 @@ Capabilities::Capabilities() :
         _supportsETC = osg::isGLExtensionSupported( id, "GL_OES_compressed_ETC1_RGB8_texture" );
         if ( _supportsETC ) buf << "ETC1 ";
 
-        _supportsRGTC = osg::isGLExtensionSupported( id, "GL_EXT_texture_compression_rgtc" );
+        // RGTC is core since GL 3.0, so a desktop core profile need not list it; GLES only has it as an
+        // extension (and many GLES drivers, e.g. Mali, have none).
+        _supportsRGTC =
+            osg::isGLExtensionSupported(id, "GL_EXT_texture_compression_rgtc") ||
+            osg::isGLExtensionSupported(id, "GL_ARB_texture_compression_rgtc") ||
+            (!_isGLES && GL2->glVersion >= 3.0f);
         if ( _supportsRGTC ) buf << "RG";
 
         OE_DEBUG << LC << buf.str() << std::endl;

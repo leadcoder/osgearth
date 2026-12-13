@@ -299,9 +299,16 @@ Cheapest to most realistic:
   `maps/models.earth` (Cessna over Boston Common, Cessnas on the Florida sample points, Boston park trees) and
   links `osgdb_osgearth_viewpoints`: `<viewpoints>` is an extension, silently dropped without the plugin.
   `ViewpointsGUI` re-reads the viewpoints when the map changes (it read them once, from the first map).
-  - Desktop GL (`build/linux-dynamic`, Dec 8 build) drew the same trees solid black; GLES is correct. Recheck with
-    the rebuilt linux-dynamic, then plain master (possible upstream GL2 issue).
-  - Open: one GL `invalid enumerant` "Before Renderer::compile" after every map switch on the tablet (any map).
+  - Fixed: desktop GL2 drew the trees solid black (upstream bug, also on plain master). osgEarth forces vertex
+    attribute aliasing and OSG's alias dispatchers only send float overall arrays, so the tree's overall `Vec4ub`
+    color was dropped. `ShaderGenerator` now converts overall non-float colors to `Vec4Array`
+    (branch `gl2-overall-color`, PR upstream).
+  - Fixed: GL `invalid enumerant` "Before Renderer::compile" after every map switch on the tablet. Not the
+    switch: every REX normal map was CPU-compressed to RGTC2 (BC5), which Mali cannot decode, so each upload
+    failed (found with a `KHR_debug` callback). The errors came after OSG's per-frame check, so only the compile
+    after `setSceneData` reported them. Normal maps are now compressed only when `Capabilities` reports RGTC
+    (also detected as core on desktop GL >= 3.0); on Mali they stay RG8, so terrain normal maps work there for
+    the first time. Possible later: `GL_COMPRESSED_RG11_EAC` (needs an encoder) to halve their memory.
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.
