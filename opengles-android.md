@@ -282,8 +282,26 @@ Cheapest to most realistic:
     scene (`_touchCaptured` replaces the unused `_dragging`, no ABI change); `ImGuiLTable::Text` without
     arguments uses `TextUnformatted` (NDK `-Werror=format-security`). Android build needs
     `-DOSGEARTH_BUILD_IMGUI_NODEKIT=ON`.
-  - Open: no soft keyboard (text fields); sky_simple logs PolygonMode/PointSprite "not supported" every frame on
-    GLES; osgearth_imgui's desktop reload probably opens the MapNode without a parent too (unverified).
+  - Open: no soft keyboard (text fields); osgearth_imgui's desktop reload probably opens the MapNode without a
+    parent too (unverified).
+  - Fixed (2026-12-13): sky_simple no longer logs PolygonMode/PointSprite "not supported" every frame on GLES (the
+    attributes are only set on non-GLES builds; on GLES they were no-ops). Confirmed on the tablet.
+- **Open: one unnamed shader program with `#version 330` (2026-12-13, tablet).** Seen once, ~5 s after the first
+  start following an APK install: vertex and fragment shader (both unnamed, program unnamed) failed with "Language
+  version '330' unknown". Not reproduced on restart, while zooming, or on the desktop GLES build (osgearth_imgui
+  with the same map, data and imgui.ini). Not from the master merge (no new `#version` lines) and not OSG's text
+  shaders (`$OSG_GLSL_VERSION` is `#version 300 es` in GLES3 builds). Hardcoded `#version 330` raw programs in
+  the app's libraries: `OverdrawOverlay` (named "Overdraw composite", so unlikely). Next: a debug build that logs
+  the source of failed shaders.
+- **Models (2026-12-13, desktop GLES test bed and tablet):** model layer (`<Model>` at a location), point-model
+  substitution (`model:` per feature) and instanced, alpha-tested trees (`model-placement: random`) render as on
+  desktop GL; so do textured building extrusions and draped streets (`boston.earth`, desktop GLES). The app has
+  `maps/models.earth` (Cessna over Boston Common, Cessnas on the Florida sample points, Boston park trees) and
+  links `osgdb_osgearth_viewpoints`: `<viewpoints>` is an extension, silently dropped without the plugin.
+  `ViewpointsGUI` re-reads the viewpoints when the map changes (it read them once, from the first map).
+  - Desktop GL (`build/linux-dynamic`, Dec 8 build) drew the same trees solid black; GLES is correct. Recheck with
+    the rebuilt linux-dynamic, then plain master (possible upstream GL2 issue).
+  - Open: one GL `invalid enumerant` "Before Renderer::compile" after every map switch on the tablet (any map).
 
 ## Risks
 - Phase 1 size is unknown until a first compile against the GLES headers.
