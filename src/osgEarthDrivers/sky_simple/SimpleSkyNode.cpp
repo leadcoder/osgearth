@@ -662,12 +662,15 @@ SimpleSkyNode::makeAtmosphere(const Ellipsoid& em)
 #endif
 
     // disable wireframe/point rendering on the atmosphere, since it is distracting.
+    // GLES has no polygon modes (always filled); osg::PolygonMode would only log a warning every frame.
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
     if (_options.allowWireframe() == false)
     {
         drawable->getOrCreateStateSet()->setAttributeAndModes(
             new osg::PolygonMode(osg::PolygonMode::FRONT_AND_BACK, osg::PolygonMode::FILL),
             osg::StateAttribute::PROTECTED);
     }
+#endif
 
     // configure the state set:
     osg::StateSet* atmosSet = drawable->getOrCreateStateSet();
@@ -1007,13 +1010,15 @@ SimpleSkyNode::buildStarImageGeometry(const Ellipsoid& em, osg::Image* image)
     osg::Geometry* drawable = s_makeEllipsoidGeometry(em, _starRadius, true);
     drawable->setName("Starfield Drawable");
 
-    // disable wireframe/point rendering on the stars
+    // disable wireframe/point rendering on the stars (GLES: no polygon modes, see makeAtmosphere)
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
     if (_options.allowWireframe() == false)
     {
         drawable->getOrCreateStateSet()->setAttributeAndModes(
             new osg::PolygonMode(osg::PolygonMode::FRONT_AND_BACK, osg::PolygonMode::FILL),
             osg::StateAttribute::PROTECTED);
     }
+#endif
 
     // configure the state set:
     osg::StateSet* ss = drawable->getOrCreateStateSet();

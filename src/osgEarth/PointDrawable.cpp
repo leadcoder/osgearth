@@ -618,7 +618,10 @@ PointDrawable::setupState()
         _sharedStateSet = Registry::instance()->getOrCreate<osg::StateSet>("oe.PointDrawable.StateSet", [gpu]()
             {
                 auto ss = new osg::StateSet();
+#if !defined(OSG_GLES2_AVAILABLE) && !defined(OSG_GLES3_AVAILABLE)
+                // GLES: point sprites are always on (gl_PointCoord); osg::PointSprite only logs a warning there.
                 ss->setTextureAttributeAndModes(0, new osg::PointSprite(), osg::StateAttribute::ON);
+#endif
                 if (gpu)
                 {
                     VirtualProgram* vp = VirtualProgram::getOrCreate(ss);
