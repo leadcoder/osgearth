@@ -19,12 +19,12 @@ namespace osgEarth
     {
         osg::observer_ptr<MapNode> _mapNode;
         float _duration;
-        bool _initialized;
+        osg::observer_ptr<MapNode> _viewpointsMap; // map the viewpoints were read from; reload when it changes
         std::vector<Viewpoint> _viewpoints;
 
         ViewpointsGUI() :
             ImGuiPanel("Viewpoints"),
-            _initialized(false)
+            _duration(1.0f)
         {
         }
 
@@ -37,8 +37,11 @@ namespace osgEarth
                 return;
 
 
-            if (!_initialized)
+            // Read the viewpoints of the current map. An app can replace the map (e.g. a map picker); the
+            // observer of the previous map is then invalid and differs from the new one, so they are re-read.
+            if (_viewpointsMap.get() != _mapNode.get())
             {
+                _viewpoints.clear();
                 Config conf = _mapNode->getConfig();
                 for (auto& i : conf.children())
                 {
@@ -66,7 +69,7 @@ namespace osgEarth
                     }
                 }
 
-                _initialized = true;
+                _viewpointsMap = _mapNode.get();
             }
 
             if (ImGui::Begin(name(), visible()))
